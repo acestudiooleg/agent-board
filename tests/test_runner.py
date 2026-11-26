@@ -91,6 +91,17 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(code, 409)
         self.assertIn("worktree", data["error"])
 
+    def test_worktree_is_trusted_before_start_and_forgotten_after_cleanup(self):
+        trusted, forgotten = [], []
+        self.runner.trust, self.runner.untrust = trusted.append, forgotten.append
+        self.terms.on_start = lambda sid: self.assertEqual(len(trusted), 1, "довіра — до запуску Claude")
+        t = self.tasks.add(str(self.repo), "shop", "Задача")
+        self.runner.run([t["id"]])
+        wtp = self.tasks.get(t["id"])["worktree"]
+        self.assertEqual(trusted, [wtp])
+        self.runner.cancel(t["id"])
+        self.assertEqual(forgotten, [wtp])
+
     def test_slug(self):
         self.assertEqual(slug("Фільтр за ціною!"), "filtr-za-tsinoiu")
         self.assertEqual(slug("!!!"), "task")

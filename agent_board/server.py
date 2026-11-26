@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import editor, system
+from . import editor, system, trust
 from .board import Board
 from .config import Config, load_config
 from .dictation import MAX_PCM, Dictation
@@ -361,7 +361,8 @@ def build(cfg: Config) -> tuple[Board, ThreadingHTTPServer]:
     board.term = term
     board.runner = Runner(board.tasks, term.terminals, cfg.db_path.parent / "worktrees" / cfg.db_path.stem,
                           stop=term.stop_session, say=term.say, project_for=board.project_at,
-                          outside=term.outside)
+                          outside=term.outside, trust=lambda path: trust.mark(trust.config_file(cfg.claude_dir), path),
+                          untrust=lambda path: trust.forget(trust.config_file(cfg.claude_dir), path))
     check = threading.Thread(target=term.dictation.check, daemon=True)
     check.start()  # паралельно зі сканом
     board.scan()  # перший скан до старту HTTP, щоб сторінка одразу показала картки

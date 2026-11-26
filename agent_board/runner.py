@@ -46,12 +46,13 @@ def compose_prompt(project: str) -> str:
 
 class Runner:
     def __init__(self, tasks: Tasks, terminals, worktrees_dir: Path, stop=lambda sid: None, say=lambda sid, cwd, text: None,
-                 project_for=lambda root: None, outside=lambda sid: False):
+                 project_for=lambda root: None, outside=lambda sid: False, trust=lambda path: None, untrust=lambda path: None):
         """stop(sid) — закрити термінал розмови; say(sid, cwd, text) — текст у розмову (TermService);
         project_for(root) — назва проєкту дошки, корінь якого саме root (Board.project_at), інакше None;
         outside(sid) — розмова жива, але не в терміналі дошки (її не зупинити)."""
         self.tasks, self.terminals, self.dir = tasks, terminals, Path(worktrees_dir)
         self.stop, self.say, self.project_for, self.outside = stop, say, project_for, outside
+        self.trust, self.untrust = trust, untrust  # позначка «довіряю теці» для Claude Code: worktree щойно створено дошкою
         self._lock = threading.RLock()  # дві вкладки не запустять, не зіллють і не скасують ту саму задачу двічі
 
     def post(self, action: str, body: dict, board) -> tuple[int, dict]:
@@ -175,6 +176,7 @@ class Runner:
             branch, cwd = self._free_name(root, tid, task["title"])
             wt.create(root, branch, cwd, base)
             fields.update(branch=branch, worktree=cwd, base_branch=base)
+            self.trust(cwd)
         elif any(t["root"] == root and t["state"] in BUSY for t in self.tasks.list()):
             raise TaskError("тека без git: одночасно лише одна задача в роботі")
         started = False
@@ -188,6 +190,7 @@ class Runner:
             if git:
                 try:
                     wt.remove(root, cwd, fields["branch"])
+                    self.untrust(cwd)
                 except wt.GitError:
                     pass  # показуємо першу помилку
             raise
@@ -230,6 +233,7 @@ class Runner:
                 return 200, {"ok": True, "result": "conflict"}
             try:
                 wt.remove(root, tree, task["branch"])
+                self.untrust(tree)
                 error = None
             except wt.GitError as exc:
                 error = f"злито, але worktree не прибрано: {exc}"
@@ -286,6 +290,7 @@ class Runner:
                         error = f"worktree лишено: у ньому незакомічені зміни ({task['worktree']})"
                     else:
                         wt.remove(task["root"], task["worktree"])  # гілку лишаємо
+                        self.untrust(task["worktree"])
                 except wt.GitError as exc:
                     error = str(exc)
             self.tasks.update(tid, state="cancelled", error=error)
