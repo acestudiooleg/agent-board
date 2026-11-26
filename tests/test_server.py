@@ -3,7 +3,7 @@ import json
 import tempfile
 import threading
 import unittest
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
@@ -205,6 +205,95 @@ class ServerTest(unittest.TestCase):
 
     def test_unknown_path(self):
         self.assertEqual(self.req("GET", "/nope")[0], 404)
+
+
+TOKEN = "Zq3-robochyi_token_0123456789"
+OTHER = "Acestudio-personal-token-9876543210"
+
+
+class TokenAccessTest(unittest.TestCase):
+    """Робоча дошка з access_token: без токена — 401, з чужим токеном — 401, з власним — працює."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        write_lines(root / "claude" / "projects" / "-p" / "aaa.jsonl", [human("привіт", cwd="/x"), assistant("вітаю")])
+        probe = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+        self.port = probe.server_address[1]
+        probe.server_close()
+        self.cfg = Config(claude_dir=root / "claude", db_path=root / "b.db", home=root, summary_enabled=False, port=self.port,
+                          access_token=TOKEN, allowed_hosts=[f"127.0.0.1:{self.port}"])
+        self.board = Board(self.cfg, Store(self.cfg.db_path))
+        self.board.scan()
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", self.port), make_handler(self.board, self.cfg, launcher=lambda *a, **k: None,
+                                                                                 terminator_config=root / "term.config"))
+        self.httpd.daemon_threads = True
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.board.close()
+        self.tmp.cleanup()
+
+    def req(self, method, path, cookie=None, body=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        h = {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{self.port}"} if method == "POST" else {}
+        if cookie:
+            h["Cookie"] = cookie
+        conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=h)
+        r = conn.getresponse()
+        payload = r.read()
+        headers = r.getheaders()
+        conn.close()
+        return r.status, dict(headers), payload
+
+    def test_without_token_everything_is_401(self):
+        self.assertEqual(self.req("GET", "/")[0], 401)
+        self.assertEqual(self.req("GET", "/api/board")[0], 401)
+        self.assertEqual(self.req("GET", "/api/events")[0], 401)
+        self.assertEqual(self.req("POST", "/api/projects", body={"action": "save"})[0], 401)
+
+    def test_other_board_token_is_401_and_sets_no_cookie(self):
+        status, headers, _ = self.req("GET", f"/?token={OTHER}")
+        self.assertEqual(status, 401)
+        self.assertNotIn("Set-Cookie", headers)
+        self.assertEqual(self.req("GET", "/api/board", cookie=f"agent_board_{self.port}={OTHER}")[0], 401)
+
+    def test_own_token_sets_cookie_and_redirects_without_token_in_url(self):
+        status, headers, _ = self.req("GET", f"/?token={TOKEN}")
+        self.assertEqual(status, 302)
+        self.assertEqual(headers["Location"], "/")
+        cookie = headers["Set-Cookie"]
+        self.assertIn(f"agent_board_{self.port}={TOKEN}", cookie)
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=Strict", cookie)
+        jar = f"agent_board_{self.port}={TOKEN}"
+        self.assertEqual(self.req("GET", "/", cookie=jar)[0], 200)
+        self.assertEqual(json.loads(self.req("GET", "/api/board", cookie=jar)[2])["board"], "Свої")
+
+    def test_token_only_on_root_page_not_on_other_paths(self):
+        self.assertEqual(self.req("GET", f"/api/board?token={TOKEN}")[0], 401)
+
+    def test_post_needs_cookie_and_host_check_still_applies(self):
+        jar = f"agent_board_{self.port}={TOKEN}"
+        self.assertEqual(self.req("POST", "/api/projects", cookie=jar, body={"action": "save"})[0], 400)  # пройшло токен і пішло далі
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", "/api/board", headers={"Host": "evil.example", "Cookie": jar})
+        self.assertEqual(conn.getresponse().status, 403)
+        conn.close()
+
+    def test_tailnet_build_also_listens_on_loopback(self):
+        cfg = Config(claude_dir=self.cfg.claude_dir, db_path=self.cfg.db_path.with_name("b3.db"), home=self.cfg.home,
+                     summary_enabled=False, port=0, host="127.0.0.1", tailnet_only=True, access_token=TOKEN)
+        board, httpd = build(cfg)
+        try:
+            self.assertEqual([s.server_address[0] for s in httpd.extra_servers], ["127.0.0.1"])
+        finally:
+            httpd.server_close()
+            for extra in httpd.extra_servers:
+                extra.server_close()
+            board.close()
 
 
 if __name__ == "__main__":

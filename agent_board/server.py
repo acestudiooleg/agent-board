@@ -1,17 +1,20 @@
 import hashlib
+import hmac
 import json
 import logging
 import os
 import subprocess
+import sys
 import threading
 import time
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import editor, system, trust, uploads
 from .board import Board
-from .config import Config, load_config
+from .config import Config, ConfigError, load_config
 from .dictation import MAX_PCM, Dictation
 from .jump import TERMINATOR_CONFIG, clean_env, open_in_terminator
 from .store import Store
@@ -70,6 +73,7 @@ def upload_dir(cfg: Config) -> Path:
 def make_handler(board: Board, cfg: Config, launcher=subprocess.Popen, terminator_config: Path = TERMINATOR_CONFIG,
                  term: TermService | None = None):
     sse_slots = threading.BoundedSemaphore(MAX_SSE)
+    cookie_name = f"agent_board_{cfg.port}"  # cookie не розрізняє порти: токен кожної дошки має окреме ім'я
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
@@ -90,10 +94,34 @@ def make_handler(board: Board, cfg: Config, launcher=subprocess.Popen, terminato
             port = self.server.server_address[1]
             return {f"127.0.0.1:{port}", f"localhost:{port}", *cfg.allowed_hosts}
 
+        def _admit(self, post: bool) -> bool:
+            """Токен дошки (tailnet_only): cookie, або ?token= на «/» — тоді ставимо cookie і переадресовуємо без токена в адресі."""
+            token = cfg.access_token.encode()
+            cookie = SimpleCookie()
+            try:
+                cookie.load(self.headers.get("Cookie") or "")
+            except CookieError:
+                pass
+            if (morsel := cookie.get(cookie_name)) and hmac.compare_digest(morsel.value.encode(), token):
+                return True
+            url = urlsplit(self.path)
+            given = (parse_qs(url.query).get("token") or [""])[0].encode()
+            if not post and url.path == "/" and hmac.compare_digest(given, token):
+                self.send_response(302)
+                self.send_header("Location", "/")
+                self.send_header("Set-Cookie", f"{cookie_name}={cfg.access_token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return False
+            self._send(401, "401: потрібен токен доступу до цієї дошки".encode(), "text/plain; charset=utf-8")
+            return False
+
         def _guard(self, post: bool, want: str = "application/json") -> bool:
             """Захист від DNS rebinding і CSRF: лише наш Host, а POST — лише JSON з нашого Origin."""
             if self.headers.get("Host") not in self._hosts():
                 self._json(403, {"error": "forbidden host"})
+                return False
+            if cfg.access_token and not self._admit(post):
                 return False
             if post:
                 ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
@@ -389,8 +417,14 @@ def build(cfg: Config) -> tuple[Board, ThreadingHTTPServer]:
     board.scan()  # перший скан до старту HTTP, щоб сторінка одразу показала картки
     check.join()
     log.info("dictation: %s", "on" if term.dictation.available else "off (немає faster-whisper або моделі)")
-    httpd = ThreadingHTTPServer((cfg.host, cfg.port), make_handler(board, cfg, term=term))
+    handler = make_handler(board, cfg, term=term)
+    httpd = ThreadingHTTPServer((cfg.host, cfg.port), handler)
     httpd.daemon_threads = True
+    httpd.extra_servers = []  # tailnet_only: ще 127.0.0.1 для браузера на ноутбуці; запускає main
+    if cfg.tailnet_only:
+        loopback = ThreadingHTTPServer(("127.0.0.1", cfg.port), handler)
+        loopback.daemon_threads = True
+        httpd.extra_servers.append(loopback)
     return board, httpd
 
 
@@ -409,10 +443,15 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     system.prepare_environ()
     cfg_path = Path(argv[0]) if argv else Path(os.environ.get("AGENT_BOARD_CONFIG") or ROOT / "config.toml")
-    cfg = load_config(cfg_path)
+    try:
+        cfg = load_config(cfg_path)
+    except ConfigError as e:
+        sys.exit(f"agent-board: {e}")
     board, httpd = build(cfg)
     threading.Thread(target=scan_loop, args=(board, cfg.poll_seconds, board.term), daemon=True).start()
-    log.info("agent-board «%s» on http://%s:%s (claude_dir=%s, haiku=%s)", cfg.board_name, cfg.host, cfg.port,
-             cfg.claude_dir, "on" if cfg.summary_enabled else "off")
+    log.info("agent-board «%s» on http://%s:%s (claude_dir=%s, haiku=%s, tailnet_only=%s, token=%s)", cfg.board_name, cfg.host, cfg.port,
+             cfg.claude_dir, "on" if cfg.summary_enabled else "off", cfg.tailnet_only, "on" if cfg.access_token else "off")
+    for extra in httpd.extra_servers:
+        threading.Thread(target=extra.serve_forever, daemon=True).start()
     write_pid(cfg_path)
     httpd.serve_forever()
