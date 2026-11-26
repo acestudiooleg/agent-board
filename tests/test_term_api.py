@@ -112,6 +112,15 @@ class TermApiTest(unittest.TestCase):
         self.until(r, "ГОТОВО")
         return data["key"], r
 
+    def test_outside(self):
+        self.assertFalse(self.service.outside("aaa"), "розмова закрита")
+        key, r = self.started()
+        self.assertFalse(self.service.outside("aaa"), "у терміналі дошки")
+        self.service.stop_session("aaa")
+        (self.root / "claude/sessions/1.json").write_text(json.dumps(
+            {"pid": os.getpid(), "sessionId": "aaa", "kind": "interactive", "status": "idle"}))
+        self.assertTrue(self.service.outside("aaa"))
+
     def test_say_pastes_into_running_and_resumes_closed(self):
         key, r = self.started()
         self.service.say("aaa", self.tmp.name, "привіт агенту")

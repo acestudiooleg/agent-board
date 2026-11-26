@@ -43,7 +43,9 @@ class RunnerTest(unittest.TestCase):
         self.terms = FakeTerminals()
         self.stopped, self.said = [], []
         self.runner = Runner(self.tasks, self.terms, self.tmp / "worktrees",
-                             stop=self.stopped.append, say=lambda sid, cwd, text: self.said.append((sid, cwd, text)))
+                             stop=self.stopped.append, say=lambda sid, cwd, text: self.said.append((sid, cwd, text)),
+                             outside=lambda sid: sid in self.outside)
+        self.outside = set()
 
     def branches(self):
         return git(self.repo, "branch", "--list", "task/*", "--format=%(refname:short)").split()
@@ -239,7 +241,7 @@ class RunnerTest(unittest.TestCase):
         git(self.repo, "commit", "-qam", "main")
         self.assertEqual(self.runner.accept(t["id"])[1]["result"], "conflict")
         self.assertEqual(self.tasks.get(t["id"])["state"], "conflict")
-        self.assertEqual(self.stopped, [], "агент лишається для виправлення")
+        self.assertEqual(self.stopped, [t["session_id"]], "агента зупинено до злиття; fix продовжить розмову")
         self.assertEqual(self.runner.fix(t["id"]), (200, {"ok": True}))
         self.assertEqual(self.tasks.get(t["id"])["state"], "running")
         self.assertIn("rebase", self.said[-1][2])
@@ -342,3 +344,34 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(self.runner.post("accept", {"id": t["id"]}, B()), (200, {"ok": True, "result": "merged"}))
         self.assertEqual(self.runner.post("cancel", {"id": t["id"]}, B())[0], 409)
         self.assertEqual(self.runner.post("fix", {"id": t["id"]}, B())[0], 409)
+
+    def test_accept_empty_branch(self):
+        t = self.started()
+        self.review(t["id"])
+        code, data = self.runner.accept(t["id"])
+        self.assertEqual((code, self.tasks.get(t["id"])["state"], self.stopped), (409, "review", []))
+        self.assertIn("нічого не закомітив", data["error"])
+
+    def test_stop_comes_right_before_merge(self):
+        t = self.started()
+        self.finish(t)
+        git(self.repo, "checkout", "-qb", "other")
+        self.assertEqual(self.runner.accept(t["id"])[0], 409, "основна тека не на тій гілці")
+        self.assertEqual(self.stopped, [], "відмова до злиття агента не зупиняє")
+        git(self.repo, "checkout", "-q", "main")
+        order = []
+        self.runner.stop = lambda sid: order.append(("stop", wt.branch_exists(str(self.repo), t["branch"]), (self.repo / "b.txt").exists()))
+        self.assertEqual(self.runner.accept(t["id"])[1]["result"], "merged")
+        self.assertEqual(order, [("stop", True, False)], "зупинено до злиття")
+
+    def test_agent_outside_board_blocks_accept_and_cancel(self):
+        t = self.started()
+        self.finish(t)
+        self.outside.add(t["session_id"])
+        for action in (self.runner.accept, self.runner.cancel):
+            code, data = action(t["id"])
+            self.assertEqual((code, self.tasks.get(t["id"])["state"]), (409, "review"))
+            self.assertIn("в іншому терміналі", data["error"])
+        self.assertEqual(self.stopped, [])
+        self.outside.clear()
+        self.assertEqual(self.runner.accept(t["id"])[1]["result"], "merged")

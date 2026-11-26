@@ -115,6 +115,14 @@ class TermService:
         if name:
             self.terminals.stop(name)
 
+    def outside(self, sid: str) -> bool:
+        """Розмова жива, але не в терміналі дошки: зупинити її дошка не може."""
+        lv = read_live(self.sessions_dir).get(sid)
+        try:
+            return bool(lv) and not self.terminals.name_for_pid(lv.pid)
+        except TerminalError:
+            return True
+
     def say(self, sid: str, cwd: str, text: str) -> None:
         """Текст у розмову: у живий термінал дошки — вставкою, закриту розмову — продовжити з цим текстом
         (`claude --resume <sid> "<текст>"`). TerminalError — якщо не вийшло (зокрема TerminalsFull)."""

@@ -360,7 +360,8 @@ def build(cfg: Config) -> tuple[Board, ThreadingHTTPServer]:
                        Dictation(cfg.dictation_model, cfg.dictation_threads, cfg.dictation_languages), close_after=cfg.close_archived_after)
     board.term = term
     board.runner = Runner(board.tasks, term.terminals, cfg.db_path.parent / "worktrees" / cfg.db_path.stem,
-                          stop=term.stop_session, say=term.say, project_for=board.project_at)
+                          stop=term.stop_session, say=term.say, project_for=board.project_at,
+                          outside=term.outside)
     check = threading.Thread(target=term.dictation.check, daemon=True)
     check.start()  # паралельно зі сканом
     board.scan()  # перший скан до старту HTTP, щоб сторінка одразу показала картки

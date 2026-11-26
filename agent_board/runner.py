@@ -11,6 +11,7 @@ from .tasks import MAX_BODY, TaskError, Tasks
 from .terminal import TerminalError
 
 log = logging.getLogger("agent_board")
+OUTSIDE = "агент працює в іншому терміналі — закрийте його або заберіть у дошку"
 BUSY = ("running", "review", "conflict")  # задача тримає теку без git
 
 TRANSLIT = dict(zip("абвгґдеєжзиіїйклмнопрстуфхцчшщьюяыэё",
@@ -35,11 +36,12 @@ def agent_prompt(task: dict, git: bool) -> str:
 
 class Runner:
     def __init__(self, tasks: Tasks, terminals, worktrees_dir: Path, stop=lambda sid: None, say=lambda sid, cwd, text: None,
-                 project_for=lambda root: None):
+                 project_for=lambda root: None, outside=lambda sid: False):
         """stop(sid) — закрити термінал розмови; say(sid, cwd, text) — текст у розмову (TermService);
-        project_for(root) — назва проєкту дошки, корінь якого саме root (Board.project_at), інакше None."""
+        project_for(root) — назва проєкту дошки, корінь якого саме root (Board.project_at), інакше None;
+        outside(sid) — розмова жива, але не в терміналі дошки (її не зупинити)."""
         self.tasks, self.terminals, self.dir = tasks, terminals, Path(worktrees_dir)
-        self.stop, self.say, self.project_for = stop, say, project_for
+        self.stop, self.say, self.project_for, self.outside = stop, say, project_for, outside
         self._lock = threading.RLock()  # дві вкладки не запустять, не зіллють і не скасують ту саму задачу двічі
 
     def post(self, action: str, body: dict, board) -> tuple[int, dict]:
@@ -167,6 +169,8 @@ class Runner:
         with self._lock:
             try:
                 task = self._task(tid, "review")
+                if self.outside(task["session_id"]):
+                    return 409, {"error": OUTSIDE}
                 if not task["branch"]:  # тека без git
                     self.stop(task["session_id"])
                     self.tasks.update(tid, state="done", error=None)
@@ -180,13 +184,16 @@ class Runner:
                     return 409, {"error": f"теки worktree немає: {tree} — скасуйте задачу"}
                 if wt.dirty(tree, untracked=True):
                     return 409, {"error": "агент не все закомітив — поверніть задачу з коментарем"}
+                wt.check_merge(root, task["branch"], task["base_branch"])
+                if not wt.ahead(root, task["base_branch"], task["branch"]):
+                    return 409, {"error": "агент нічого не закомітив — поверніть задачу з коментарем"}
+                self.stop(task["session_id"])  # агент не комітить посеред злиття
                 result = wt.merge(root, task["branch"], task["base_branch"])
             except (TaskError, wt.GitError) as exc:
                 return 409, {"error": str(exc)}
             if result == "conflict":
                 self.tasks.update(tid, state="conflict", error=f"конфлікт злиття з {task['base_branch']}")
                 return 200, {"ok": True, "result": "conflict"}
-            self.stop(task["session_id"])
             try:
                 wt.remove(root, tree, task["branch"])
                 error = None
@@ -222,6 +229,8 @@ class Runner:
                 task = self._task(tid, *BUSY)
             except TaskError as exc:
                 return 409, {"error": str(exc)}
+            if self.outside(task["session_id"]):
+                return 409, {"error": OUTSIDE}
             self.stop(task["session_id"])
             error = None
             if task["worktree"] and Path(task["worktree"]).exists():

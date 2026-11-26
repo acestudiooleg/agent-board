@@ -23,7 +23,7 @@ window.Tasks = (() => {
   function detail(t, card) {
     const d = drafts[t.id] || {};
     const sure = (act, text, ask) => btn(act, armed === `${act}:${t.id}` ? ask : text, armed === `${act}:${t.id}` ? "danger" : "");
-    const del = text => sure("delete", text, "Точно видалити?"), cancel = () => sure("cancel", "Скасувати", "Точно скасувати?");
+    const del = text => sure("delete", text, "Точно видалити?"), cancel = () => sure("cancel", "Скасувати", "Точно скасувати? Невідстежувані й ігноровані файли worktree (.env тощо) буде видалено");
     const btn = (act, text, cls = "") => `<button class="${cls}" data-tact="${act}" data-id="${t.id}">${text}</button>`;
     const acts = {
       draft: btn("confirm", "Підтвердити", "primary") + del("✕"),

@@ -116,13 +116,15 @@ class WorktreesTest(unittest.TestCase):
 
         def fake(argv, **kw):
             calls.append(argv)
-            if "merge" in argv and "--abort" not in argv:
+            if "merge" in argv and "--abort" not in argv:  # git вбито посеред злиття: MERGE_HEAD лишився
+                (self.repo / ".git/MERGE_HEAD").write_text(git(self.path, "rev-parse", "HEAD") + "\n")
                 raise subprocess.TimeoutExpired(argv, 1)
             return real(argv, **kw)
         with mock.patch.object(wt.subprocess, "run", fake):
             with self.assertRaises(wt.GitError):
                 wt.merge(str(self.repo), "task/1-x", "main")
         self.assertTrue(any("--abort" in a for a in calls))
+        self.assertFalse((self.repo / ".git/MERGE_HEAD").exists())
 
     def test_detached_head_and_head_branch(self):
         git(self.repo, "checkout", "-q", "--detach")
@@ -173,3 +175,27 @@ class WorktreesTest(unittest.TestCase):
             with self.assertRaises(wt.GitError):
                 wt.create(str(self.repo), "task/1-x", str(self.path), "main")
         self.assertFalse(wt.branch_exists(str(self.repo), "task/1-x"))
+
+    def test_does_not_touch_users_merge_or_rebase(self):
+        wt.create(str(self.repo), "task/1-x", str(self.path), "main")
+        self.commit_in(self.path, "b.txt", "b\n")
+        git(self.repo, "checkout", "-qb", "other")
+        self.commit_in(self.repo, "c.txt", "c\n")
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "--no-commit", "-s", "ours", "other")  # ваше незавершене злиття, status -uno порожній
+        with self.assertRaises(wt.GitError) as ctx:
+            wt.merge(str(self.repo), "task/1-x", "main")
+        self.assertIn("незавершене", str(ctx.exception))
+        self.assertEqual(subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=self.repo).returncode, 0, "ваше злиття лишилось")
+        git(self.repo, "merge", "--abort")
+        (self.repo / ".git/rebase-merge").mkdir()
+        with self.assertRaises(wt.GitError):
+            wt.check_merge(str(self.repo), "task/1-x", "main")
+        (self.repo / ".git/rebase-merge").rmdir()
+        wt.check_merge(str(self.repo), "task/1-x", "main")
+
+    def test_ahead(self):
+        wt.create(str(self.repo), "task/1-x", str(self.path), "main")
+        self.assertEqual(wt.ahead(str(self.repo), "main", "task/1-x"), 0)
+        self.commit_in(self.path, "b.txt", "b\n")
+        self.assertEqual(wt.ahead(str(self.repo), "main", "task/1-x"), 1)

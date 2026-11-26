@@ -77,18 +77,50 @@ def create(root: str, branch: str, path: str, base: str) -> None:
         raise
 
 
-def merge(root: str, branch: str, base: str) -> str:
-    """'merged' або 'conflict' (злиття скасовано, основна тека як була). GitError — якщо зливати не можна."""
+def _has_ref(root: str, ref: str) -> bool:
+    return _git(root, "rev-parse", "-q", "--verify", ref, check=False).returncode == 0
+
+
+def _busy(root: str) -> str | None:
+    """Ваша незавершена операція в основній теці: злиття, cherry-pick, revert чи rebase."""
+    for ref, what in (("MERGE_HEAD", "злиття"), ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert")):
+        if _has_ref(root, ref):
+            return what
+    for name in ("rebase-merge", "rebase-apply"):
+        if (Path(root) / _git(root, "rev-parse", "--git-path", name).stdout.strip()).exists():
+            return "rebase"
+    return None
+
+
+def ahead(root: str, base: str, branch: str) -> int:
+    """Скільки комітів гілки ще немає в base."""
+    _branch_ok(base)
     _branch_ok(branch)
+    return int(_git(root, "rev-list", "--count", f"{base}..{branch}").stdout.strip() or 0)
+
+
+def check_merge(root: str, branch: str, base: str) -> None:
+    """GitError, якщо зливати зараз не можна; основну теку не змінює."""
+    _branch_ok(branch)
+    busy = _busy(root)
+    if busy:
+        raise GitError(f"в основній теці незавершене {busy} — завершіть або скасуйте його")
     if current_branch(root) != base:
         raise GitError(f"основна тека не на гілці {base} — перемкніть її або злийте вручну")
     if dirty(root):
         raise GitError("в основній теці є незакомічені зміни — закомітьте чи сховайте їх")
+
+
+def merge(root: str, branch: str, base: str) -> str:
+    """'merged' або 'conflict' (злиття скасовано, основна тека як була). GitError — якщо зливати не можна.
+    Скасовуємо лише своє злиття: до нього MERGE_HEAD не було (check_merge)."""
+    check_merge(root, branch, base)
     try:
         r = _git(root, "-c", "commit.gpgsign=false", "merge", "--no-ff", "--no-edit", branch, check=False)
     except GitError:
         try:
-            _git(root, "merge", "--abort", check=False)
+            if _has_ref(root, "MERGE_HEAD"):
+                _git(root, "merge", "--abort", check=False)
         except GitError:
             pass
         raise
@@ -96,7 +128,7 @@ def merge(root: str, branch: str, base: str) -> str:
         return "merged"
     # конфлікт — лише коли є нерозв'язані файли; MERGE_HEAD без них лишає, наприклад, хук pre-merge-commit, що не пустив
     conflict = bool(_git(root, "ls-files", "-u", check=False).stdout.strip())
-    if _git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0:
+    if _has_ref(root, "MERGE_HEAD"):
         _git(root, "merge", "--abort", check=False)
     if conflict:
         return "conflict"
