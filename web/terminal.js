@@ -37,7 +37,44 @@ window.Term = (() => {
       if (b64 && b64 !== "?") try { navigator.clipboard.writeText(new TextDecoder().decode(bytes(b64))).catch(() => {}); } catch (e) {}
       return true;
     });
+    touchScroll($("term-screen"));
     new ResizeObserver(() => { clearTimeout(resizeTimer); resizeTimer = setTimeout(doFit, 80); }).observe($("term-screen"));
+  }
+  // Прокрутка пальцем. Екран тримає tmux (з мишею), тож свайп стає колесом миші, як на комп'ютері:
+  // tmux гортає свою історію або віддає колесо самому Claude. Без миші гортаємо буфер xterm.
+  let scrolled = false;  // гортали вгору: клавіша з ряду кнопок спершу поверне екран донизу
+  function wheel(up) {
+    if (term.modes.mouseTrackingMode === "none") return term.scrollLines(up ? -3 : 3);
+    if (up) scrolled = true;
+    send(`\x1b[<${up ? 64 : 65};${Math.ceil(term.cols / 2)};${Math.ceil(term.rows / 2)}M`);
+  }
+  function touchScroll(el) {
+    let y = 0, acc = 0, moving = false, v = 0, t = 0, fling = 0;
+    const step = () => 3 * el.clientHeight / Math.max(term.rows, 1);  // одне колесо — приблизно три рядки під пальцем
+    const pull = d => { acc += d; const s = step(); while (Math.abs(acc) >= s) { wheel(acc > 0); acc -= Math.sign(acc) * s; } };
+    el.addEventListener("touchstart", e => {
+      cancelAnimationFrame(fling);
+      if (e.touches.length !== 1) { moving = false; return; }
+      y = e.touches[0].clientY; acc = 0; v = 0; t = performance.now(); moving = false;
+    }, {capture: true, passive: true});
+    el.addEventListener("touchmove", e => {
+      if (e.touches.length !== 1 || !key) return;
+      const ny = e.touches[0].clientY, d = ny - y;
+      if (!moving && Math.abs(d) < 8) return;
+      moving = true;
+      e.preventDefault(); e.stopPropagation();
+      const now = performance.now();
+      v = 0.8 * (d / Math.max(now - t, 1)) + 0.2 * v; t = now; y = ny;
+      pull(d);
+    }, {capture: true, passive: false});
+    el.addEventListener("touchend", e => {
+      if (!moving) return;
+      moving = false; e.stopPropagation();
+      if (performance.now() - t > 80 || Math.abs(v) < 0.3) return;  // палець зупинився — без інерції
+      let last = performance.now();
+      const run = now => { const dt = now - last; last = now; pull(v * dt); v *= Math.pow(0.995, dt); if (Math.abs(v) > 0.05 && key) fling = requestAnimationFrame(run); };
+      fling = requestAnimationFrame(run);
+    }, {capture: true});
   }
   const bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   const fontSize = () => Math.round((PHONE.matches ? 12 : 14) * font.term / 100);  // на телефоні — трохи дрібніший
@@ -50,6 +87,7 @@ window.Term = (() => {
     if (key) post("/api/term/resize", {key, cols: term.cols, rows: term.rows});
   }
   // Клавіші йдуть строго по черзі; набране, поки попередній запит у дорозі, їде одним пакетом.
+  let unscroll = false;
   function send(data) {
     if (!key) return;
     pending += data;
@@ -57,7 +95,9 @@ window.Term = (() => {
     sendChain = sendChain.then(async () => {
       if (!pending || key !== to) return;
       const chunk = pending.slice(0, 30000); pending = pending.slice(30000);
-      try { await post("/api/term/input", {key: to, data: chunk}); } catch (e) {}
+      const body = {key: to, data: chunk};
+      if (unscroll) { body.unscroll = true; unscroll = false; }
+      try { await post("/api/term/input", body); } catch (e) {}
       if (pending) send("");
     });
   }
@@ -267,6 +307,7 @@ window.Term = (() => {
     if (!key) return toast("Спершу відкрийте термінал");
     if (term.modes.applicationCursorKeysMode) seq = seq.replace(/^\x1b\[([ABCD])$/, "\x1bO$1");
     term.scrollToBottom();
+    if (scrolled) { scrolled = false; unscroll = true; }
     send(seq);
   }
   window.addEventListener("pagehide", detach);

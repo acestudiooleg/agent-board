@@ -198,7 +198,10 @@ class TermService:
         data = body.get("data")
         if not isinstance(data, str) or len(data) > MAX_INPUT:
             return 400, {"error": "bad input"}
-        self._viewer(body).write(data.encode("utf-8", "replace"))
+        viewer = self._viewer(body)
+        if body.get("unscroll") is True:  # клавіша з ряду кнопок телефона після прокрутки
+            self.terminals.unscroll(viewer.name)
+        viewer.write(data.encode("utf-8", "replace"))
         return 200, {"ok": True}
 
     def _paste(self, body):

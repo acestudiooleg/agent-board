@@ -154,6 +154,17 @@ class TerminalTest(unittest.TestCase):
         with self.assertRaises(TerminalError):
             self.t.paste(name, " \n ")
 
+    def test_unscroll_leaves_copy_mode(self):
+        name = self.t.start("s1", self.tmp.name)
+        self.assertTrue(wait_for(lambda: "ГОТОВО" in self.screen(name)))
+        mode = lambda: self.t.tmux("display-message", "-p", "-t", f"={name}:", "#{pane_in_mode}").strip()
+        self.t.tmux("copy-mode", "-t", f"={name}:")
+        self.assertEqual(mode(), "1")
+        self.t.unscroll(name)
+        self.assertEqual(mode(), "0")
+        self.t.unscroll(name)  # не прокручено — нічого не робить
+        self.assertEqual(mode(), "0")
+
     def test_error_stays_on_screen_until_enter(self):
         self.script = "(echo ПОМИЛКА; exit 3)" + KEEP_ERROR
         name = self.t.start("s1", self.tmp.name)

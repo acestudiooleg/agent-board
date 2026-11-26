@@ -140,12 +140,21 @@ class Terminals:
             raise TerminalError("порожній текст")
         target = f"={name}:"
         with self.lock:
-            if self.tmux("display-message", "-p", "-t", target, "#{pane_in_mode}").strip() != "0":
-                self.tmux("send-keys", "-X", "-t", target, "cancel", check=False)  # прокручений екран не приймає введення
+            self._unscroll(target)
             self.tmux("load-buffer", "-b", name, "-", stdin=text)
             self.tmux("paste-buffer", "-p", "-d", "-b", name, "-t", target)
             time.sleep(PASTE_ENTER_DELAY)
             self.tmux("send-keys", "-t", target, "Enter")
+
+    def _unscroll(self, target: str) -> None:
+        # Прокручений екран (режим копіювання tmux) не приймає введення
+        if self.tmux("display-message", "-p", "-t", target, "#{pane_in_mode}").strip() != "0":
+            self.tmux("send-keys", "-X", "-t", target, "cancel", check=False)
+
+    def unscroll(self, name: str) -> None:
+        """Повертає прокручений екран донизу, щоб клавіша дійшла до Claude."""
+        with self.lock:
+            self._unscroll(f"={name}:")
 
     def attach_argv(self, name: str) -> list[str]:
         return self.argv("attach-session", "-t", f"={name}")
