@@ -8,7 +8,7 @@ STATES = ("draft", "todo", "running", "review", "conflict", "done", "cancelled")
 FINISHED = ("done", "cancelled")
 FIELDS = ("title", "body", "state", "session_id", "mode", "branch", "worktree", "base_branch", "report", "error")
 COLUMNS = ("id", "root", "project", *FIELDS, "created", "updated")
-MAX_TITLE, MAX_BODY = 300, 20000
+MAX_TITLE, MAX_BODY = 300, 6000  # опис іде в команду tmux (ліміт ≈16 КБ, кирилиця — 2 байти на літеру)
 
 
 class TaskError(Exception):

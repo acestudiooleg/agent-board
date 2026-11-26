@@ -26,6 +26,11 @@ class TasksTest(unittest.TestCase):
         self.addCleanup(again.close)
         self.assertEqual(again.list()[0]["title"], "Задача")
 
+    def test_body_limit(self):
+        self.t.add("/p/shop", "shop", "Задача", "я" * 6000)
+        with self.assertRaises(TaskError):
+            self.t.add("/p/shop", "shop", "Задача", "я" * 6001)
+
     def test_update_only_known_fields(self):
         a = self.t.add("/p/shop", "shop", "Задача")
         b = self.t.update(a["id"], state="running", session_id="s1", branch="task/1-x")

@@ -1,8 +1,10 @@
 import shutil
 import subprocess
 import tempfile
+import os
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from agent_board import worktrees as wt
 
@@ -80,3 +82,53 @@ class WorktreesTest(unittest.TestCase):
         for bad in ("-x", "a b", "a..b", ""):
             with self.assertRaises(wt.GitError):
                 wt.create(str(self.repo), bad, str(self.path), "main")
+
+    def test_conflict_detected_in_any_locale(self):
+        wt.create(str(self.repo), "task/1-x", str(self.path), "main")
+        self.commit_in(self.path, "a.txt", "із задачі\n")
+        self.commit_in(self.repo, "a.txt", "з main\n")
+        with mock.patch.dict(os.environ, {"LC_ALL": "uk_UA.UTF-8", "LANGUAGE": "uk"}):
+            self.assertEqual(wt.merge(str(self.repo), "task/1-x", "main"), "conflict")
+
+    def test_untracked_overwrite_is_error_not_conflict(self):
+        wt.create(str(self.repo), "task/1-x", str(self.path), "main")
+        self.commit_in(self.path, "CONFLICT.md", "з задачі\n")
+        (self.repo / "CONFLICT.md").write_text("невідстежуваний\n")
+        with self.assertRaises(wt.GitError):
+            wt.merge(str(self.repo), "task/1-x", "main")
+        self.assertEqual((self.repo / "CONFLICT.md").read_text(), "невідстежуваний\n")
+
+    def test_dirty_untracked_option(self):
+        (self.repo / "new.txt").write_text("нове\n")
+        self.assertFalse(wt.dirty(str(self.repo)))
+        self.assertTrue(wt.dirty(str(self.repo), untracked=True))
+        (self.repo / ".gitignore").write_text("ign.txt\n")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-qm", "ign")
+        (self.repo / "new.txt").unlink()
+        (self.repo / "ign.txt").write_text("x\n")
+        self.assertFalse(wt.dirty(str(self.repo), untracked=True))
+
+    def test_merge_aborted_when_git_times_out(self):
+        wt.create(str(self.repo), "task/1-x", str(self.path), "main")
+        self.commit_in(self.path, "b.txt", "b\n")
+        real, calls = subprocess.run, []
+
+        def fake(argv, **kw):
+            calls.append(argv)
+            if "merge" in argv and "--abort" not in argv:
+                raise subprocess.TimeoutExpired(argv, 1)
+            return real(argv, **kw)
+        with mock.patch.object(wt.subprocess, "run", fake):
+            with self.assertRaises(wt.GitError):
+                wt.merge(str(self.repo), "task/1-x", "main")
+        self.assertTrue(any("--abort" in a for a in calls))
+
+    def test_detached_head_and_head_branch(self):
+        git(self.repo, "checkout", "-q", "--detach")
+        with self.assertRaises(wt.GitError):
+            wt.current_branch(str(self.repo))
+        with self.assertRaises(wt.GitError):
+            wt.merge(str(self.repo), "HEAD", "main")
+        with self.assertRaises(wt.GitError):
+            wt.create(str(self.repo), "HEAD", str(self.path), "main")

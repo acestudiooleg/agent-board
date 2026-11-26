@@ -13,8 +13,8 @@ class GitError(Exception):
 
 def _git(cwd: str, *args: str, check: bool = True) -> subprocess.CompletedProcess:
     try:
-        r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=60,
-                           env={"GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", **_base_env()})
+        r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+                           env={**_base_env(), "LC_ALL": "C", "LANGUAGE": "C", "GIT_TERMINAL_PROMPT": "0"})
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise GitError(f"git: {exc}") from None
     if check and r.returncode:
@@ -27,7 +27,7 @@ def _base_env() -> dict:
 
 
 def _branch_ok(name: str) -> None:
-    if not BRANCH_RE.fullmatch(name or "") or ".." in name:
+    if not BRANCH_RE.fullmatch(name or "") or ".." in name or name == "HEAD":
         raise GitError(f"неприпустима назва гілки: {name!r}")
 
 
@@ -36,12 +36,15 @@ def is_repo(path: str) -> bool:
 
 
 def current_branch(path: str) -> str:
-    return _git(path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    r = _git(path, "symbolic-ref", "--short", "-q", "HEAD", check=False)
+    if r.returncode or not r.stdout.strip():
+        raise GitError("основна тека не на гілці (detached HEAD) — перемкніть її на гілку")
+    return r.stdout.strip()
 
 
-def dirty(path: str) -> bool:
-    """Незакомічені зміни у відстежуваних файлах (невідстежувані не рахуються)."""
-    return bool(_git(path, "status", "--porcelain", "--untracked-files=no").stdout.strip())
+def dirty(path: str, untracked: bool = False) -> bool:
+    """Незакомічені зміни у відстежуваних файлах; з untracked=True ще й невідстежувані (не з .gitignore)."""
+    return bool(_git(path, "status", "--porcelain", "-uall" if untracked else "--untracked-files=no").stdout.strip())
 
 
 def create(root: str, branch: str, path: str, base: str) -> None:
@@ -58,11 +61,19 @@ def merge(root: str, branch: str, base: str) -> str:
         raise GitError(f"основна тека не на гілці {base} — перемкніть її або злийте вручну")
     if dirty(root):
         raise GitError("в основній теці є незакомічені зміни — закомітьте чи сховайте їх")
-    r = _git(root, "merge", "--no-ff", "--no-edit", branch, check=False)
+    try:
+        r = _git(root, "-c", "commit.gpgsign=false", "merge", "--no-ff", "--no-edit", branch, check=False)
+    except GitError:
+        try:
+            _git(root, "merge", "--abort", check=False)
+        except GitError:
+            pass
+        raise
     if r.returncode == 0:
         return "merged"
+    conflict = _git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0
     _git(root, "merge", "--abort", check=False)
-    if "CONFLICT" in r.stdout + r.stderr:
+    if conflict:
         return "conflict"
     raise GitError((r.stderr or r.stdout).strip() or "злиття не вдалося")
 

@@ -46,12 +46,15 @@ def board_settings(port: int, title: bool = True) -> str:
     return json.dumps(out)
 
 
-def claude_argv(sid: str, config_dir: str = "", new: bool = False, settings: str = "", prompt: str = "") -> list[str]:
+def claude_argv(sid: str, config_dir: str = "", new: bool = False, settings: str = "", prompt: str = "",
+               path_prefix: str = "") -> list[str]:
     flag = "--session-id" if new else "--resume"
     extra = f" --settings {shlex.quote(settings)}" if settings else ""
     first = f" {shlex.quote(prompt)}" if prompt else ""
     env = f"CLAUDE_CONFIG_DIR={shlex.quote(config_dir)} " if config_dir else ""
-    return system.shell_argv(f"{env}claude {flag} {shlex.quote(sid)}{extra}{first}{KEEP_ERROR}")
+    # PATH задаємо тут, після профілю оболонки: tmux -e PATH перекривається PATH клієнта tmux
+    pre = f'export PATH={shlex.quote(path_prefix)}:"$PATH"; ' if path_prefix else ""
+    return system.shell_argv(f"{pre}{env}claude {flag} {shlex.quote(sid)}{extra}{first}{KEEP_ERROR}")
 
 
 def clean_text(text: str) -> str:
@@ -62,11 +65,12 @@ def clean_text(text: str) -> str:
 
 class Terminals:
     def __init__(self, socket: str, config_dir: str = "", command=None, new_command=None, settings: str = "",
-                 max_terminals: int = MAX_TERMINALS, prompt_command=None, env: dict | None = None):
+                 max_terminals: int = MAX_TERMINALS, prompt_command=None, env: dict | None = None,
+                 path_prefix: str = ""):
         self.socket, self.max_terminals = socket, max_terminals
-        self.command = command or (lambda sid: claude_argv(sid, config_dir, settings=settings))
-        self.new_command = new_command or command or (lambda sid: claude_argv(sid, config_dir, new=True, settings=settings))
-        self.prompt_command = prompt_command or (lambda sid, prompt, new: claude_argv(sid, config_dir, new, settings, prompt))
+        self.command = command or (lambda sid: claude_argv(sid, config_dir, settings=settings, path_prefix=path_prefix))
+        self.new_command = new_command or command or (lambda sid: claude_argv(sid, config_dir, new=True, settings=settings, path_prefix=path_prefix))
+        self.prompt_command = prompt_command or (lambda sid, prompt, new: claude_argv(sid, config_dir, new, settings, prompt, path_prefix))
         self.env = dict(env or {})
         self.lock = threading.RLock()
 
@@ -79,6 +83,8 @@ class Terminals:
             r = subprocess.run(self.argv(*args), input=stdin, capture_output=True, text=True, timeout=10, env=terminal_env())
         except FileNotFoundError:
             raise TerminalError("не знайдено tmux") from None
+        except OSError as exc:
+            raise TerminalError(f"tmux: {exc}") from None
         except subprocess.TimeoutExpired:
             raise TerminalError("tmux не відповідає") from None
         if check and r.returncode:

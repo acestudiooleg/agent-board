@@ -350,8 +350,7 @@ def build(cfg: Config) -> tuple[Board, ThreadingHTTPServer]:
     board = Board(cfg, Store(cfg.db_path))
     term = TermService(board, Terminals(f"agent-board-{cfg.port}", cfg.config_dir_env(),
                                         settings=board_settings(cfg.port, title=cfg.auto_title), max_terminals=cfg.max_terminals,
-                                        env={"AGENT_BOARD_PORT": str(cfg.port),
-                                             "PATH": f"{ROOT}{os.pathsep}{system.full_path(os.environ.get('PATH', ''))}"}),
+                                        env={"AGENT_BOARD_PORT": str(cfg.port)}, path_prefix=str(ROOT)),
                        Dictation(cfg.dictation_model, cfg.dictation_threads, cfg.dictation_languages), close_after=cfg.close_archived_after)
     board.term = term
     check = threading.Thread(target=term.dictation.check, daemon=True)

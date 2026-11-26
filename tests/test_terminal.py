@@ -38,6 +38,11 @@ class PureTest(unittest.TestCase):
         self.assertIn(shlex.quote("зроби 'це'\nі те"), argv[-1])
         self.assertNotIn("зроби", claude_argv("abc")[-1])
 
+    def test_path_prefix_in_argv(self):
+        cmd = claude_argv("a-1", path_prefix="/my dir")[2]
+        self.assertTrue(cmd.startswith("export PATH='/my dir':\"$PATH\"; claude --resume a-1"))
+        self.assertNotIn("export", claude_argv("a-1")[2])
+
     def test_board_settings(self):
         s = json.loads(board_settings(8091, title=True))
         self.assertEqual(s["permissions"]["allow"], ["Bash(agent-board task:*)"])
@@ -68,6 +73,22 @@ class TerminalTest(unittest.TestCase):
                           env={"AGENT_BOARD_PORT": "8091"})
         terms.start("s1", self.tmp.name, prompt="привіт", env={"X": "1"})
         self.assertTrue(wait_for(lambda: seen.exists() and seen.read_text().strip() == "8091|1|привіт"))
+
+    def test_path_prefix_reaches_pane(self):
+        root, out = Path(self.tmp.name) / "board root", Path(self.tmp.name) / "path"
+        root.mkdir()
+        fake = root / "claude"  # знайдеться лише завдяки префіксу PATH
+        fake.write_text(f'#!/bin/sh\necho "$PATH" > {out}\nsleep 30\n')
+        fake.chmod(0o755)
+        terms = Terminals(self.t.socket, path_prefix=str(root))
+        terms.start("s1", self.tmp.name, new=True, prompt="привіт")
+        self.assertTrue(wait_for(lambda: out.exists() and out.read_text().strip()))
+        self.assertTrue(out.read_text().startswith(f"{root}:"), out.read_text())
+
+    def test_tmux_oserror_is_terminal_error(self):
+        with mock.patch("agent_board.terminal.subprocess.run", side_effect=OSError("Argument list too long")):
+            with self.assertRaises(TerminalError):
+                self.t.tmux("list-sessions")
 
     def screen(self, name):
         return self.t.tmux("capture-pane", "-p", "-t", f"={name}:", check=False)
