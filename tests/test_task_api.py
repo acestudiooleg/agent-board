@@ -58,3 +58,10 @@ class TaskApiTest(unittest.TestCase):
                      {"action": "edit", "id": 99, "title": "x"}, {"action": "nope"}, {"action": "edit", "id": "1", "title": "x"}):
             self.assertEqual(self.post("/api/tasks", body)[0], 400, body)
         self.assertEqual(self.post("/api/tasks", {"action": "add", "root": str(self.project), "title": "x"}, origin=False)[0], 403)
+
+    def test_tasks_script_is_served(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", "/tasks.js")
+        r = conn.getresponse()
+        self.assertEqual((r.status, r.getheader("Content-Type").split(";")[0]), (200, "text/javascript"))
+        self.assertIn(b"window.Tasks", r.read())

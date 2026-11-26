@@ -50,7 +50,16 @@ input[type=checkbox]{accent-color:var(--cyan)}
 .chip{border:1px solid var(--line);background:rgba(12,34,58,.4);color:var(--ink);padding:4px 12px;border-radius:999px;cursor:pointer;font:inherit;font-size:13px;transition:.2s}
 .chip:hover{border-color:var(--line-hi);box-shadow:0 0 12px rgba(67,230,255,.25)}
 .chip.on{background:rgba(67,230,255,.16);border-color:var(--cyan);color:#fff;box-shadow:0 0 14px rgba(67,230,255,.35)}
-main{padding:0 20px 28px;transition:margin-right .25s}
+main{padding:0 20px 28px;transition:margin-right .25s;display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr);gap:20px;align-items:start}
+#tasks{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;padding:12px;border:1px solid var(--line);border-radius:14px;background:rgba(8,20,40,.55);zoom:var(--fz-board,1)}
+#tasks h2{margin:0 0 10px}#tasks h3{font-size:12px;color:var(--muted);margin:12px 0 4px;letter-spacing:.06em}
+#tasks input#task-new{width:100%;box-sizing:border-box;padding:7px 10px;border-radius:8px;border:1px solid var(--line-hi);background:rgba(8,20,40,.75);color:var(--ink);font:inherit}
+.task{padding:6px 4px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
+.task .tt{flex:1;cursor:pointer}.task.done .tt,.task.cancelled .tt{color:var(--muted);text-decoration:line-through}
+.task.review .ti{color:#ffd166}.task.conflict .ti{color:#ff5c8a}.task.running .ti{color:var(--cyan)}
+.task .tw{font-size:11px;color:#ffb3c7}.task .td{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:6px 0}
+.task .te-title,.task .te-body{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line-hi);background:rgba(8,20,40,.75);color:var(--ink)}
+.tacts,.trun{display:flex;flex-wrap:wrap;gap:6px}.trun{margin-top:10px}
 body.panel-open main{margin-right:var(--panel-w)}
 #room{min-width:0;zoom:var(--fz-board,1)}
 #panel-body{zoom:var(--fz-panel,1)}
@@ -136,7 +145,7 @@ button.primary{background:linear-gradient(135deg,rgba(67,230,255,.85),rgba(45,21
 input[type=date]{color-scheme:dark}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:rgba(8,26,44,.95);color:var(--ink);border:1px solid var(--cyan);
   box-shadow:0 0 20px rgba(67,230,255,.35);padding:9px 16px;border-radius:10px;display:none;max-width:90vw;z-index:20}
-@media (max-width:900px){:root{--panel-w:100vw}body.panel-open main{margin-right:0}
+@media (max-width:900px){:root{--panel-w:100vw}body.panel-open main{margin-right:0}main{grid-template-columns:minmax(0,1fr)}#tasks{position:static;max-height:none}
   .row{grid-template-columns:48px 1fr}.row .rp,.row .rn{display:none}}
 
 /* ===== Скло: туманності позаду, матові пластини попереду ===== */
@@ -363,7 +372,7 @@ body.no-mic #term-mic,body.no-mic #term-lang{display:none}
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
 <header><h1><img id="board-icon" src="/icon" alt="" onerror="this.replaceWith(document.createTextNode('👥'))"><span id="board">Команда</span></h1><span id="stats"></span><button id="terms-btn" class="chip" hidden title="Термінали, відкриті в дошці: показати лише ці картки (і з архіву)"></button><button class="primary" data-act="new" style="margin-left:auto" title="Почати нову розмову з Claude в теці проєкту">＋ Новий чат</button><button id="projects-btn" title="Ваші проєкти: назва й тека">🗂 Проєкти</button><span class="fz"><button data-act="font" data-k="board" data-d="-1" title="Дрібніший шрифт">A−</button><button data-act="font" data-k="board" data-d="1" title="Більший шрифт">A+</button></span><select id="theme" title="Тема дошки й термінала"></select><label><input type="checkbox" id="archive"> показати архів</label></header>
 <div id="filters"><input id="q" type="search" placeholder="Пошук карток…  ( / )" autocomplete="off"><div id="chips"></div></div>
-<main><div id="room"></div></main><aside id="panel"><div id="panel-actions"></div><div id="panel-tabs"></div><div id="panel-body"></div>
+<main><aside id="tasks"></aside><div id="room"></div></main><aside id="panel"><div id="panel-actions"></div><div id="panel-tabs"></div><div id="panel-body"></div>
 <div id="term"><div id="term-view"><div id="term-screen"></div><div id="term-empty"></div></div>
   <div id="term-bar"><textarea id="term-text" rows="1" placeholder="Повідомлення для Claude…  Enter — надіслати, Shift+Enter — новий рядок"></textarea>
     <div><button id="term-mic" data-t="mic" title="Ctrl+Пробіл — почати й закінчити">🎤 Диктувати</button>
@@ -374,6 +383,7 @@ body.no-mic #term-mic,body.no-mic #term-lang{display:none}
 function sessionTab() { try { return sessionStorage.getItem("agent-board-tab") || "report"; } catch (e) { return "report"; } }
 const S = {tab: sessionTab(), build: null, cards: [], project: null, q: "", view: location.hash === "#projects" ? "projects" : null, projects: null, pjEdit: null,
   sel: location.hash === "#projects" ? null : decodeURIComponent(location.hash.slice(1)) || null, haiku: {}, html: {}, board: "Команда"};
+window.S = S;  // для tasks.js
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 // Короткі уривки на картках — без Markdown-розмітки
 const cut = (s, n) => { s = String(s || "").replace(/^#{1,6}\s+/gm, "").replace(/\*\*|`+|^\s*[-*]\s+/gm, "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
@@ -559,6 +569,7 @@ function render() {
     if (z.list) return `<h2>${z.title} · ${list.length}</h2><div>${listHtml(list)}</div>`;
     return `<h2>${z.title} · ${list.length}</h2><div class="${z.compact ? "compact" : "grid"}">${list.map(z.compact ? chipHtml : cardHtml).join("")}</div>`;
   }).join("") || `<p class="raw">Тут поки порожньо.</p>`);
+  if (window.Tasks) setHtml("tasks", Tasks.html(S));
   renderPanel();
 }
 const ICONS = ["🩻","🧠","🏥","📄","📊","🧪","🛠","⚙️","🚀","🛒","🌐","📱","🤖","🎬","📚","🎨","🏠","💡","🔒","🧾","📦","🗂","⭐","🔥"];
@@ -791,7 +802,7 @@ document.addEventListener("keydown", e => {
 function maybeReload() {
   if (S.stale && !S.fresh && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) && (!window.Term || Term.idle())) location.reload();
 }
-function apply(d) { S.stale = !!S.build && d.build !== S.build; S.build ??= d.build; maybeReload(); S.dictation = !!d.dictation; document.body.classList.toggle("no-mic", !S.dictation); document.body.classList.toggle("no-jump", d.jump === false); document.body.classList.toggle("no-editor", !d.editor); S.cards = d.cards; S.terminals = d.terminals; S.haiku = d.haiku; S.board = d.board || S.board; document.documentElement.classList.toggle("planet-mars", d.planet === "mars"); render();
+function apply(d) { S.stale = !!S.build && d.build !== S.build; S.build ??= d.build; maybeReload(); S.dictation = !!d.dictation; document.body.classList.toggle("no-mic", !S.dictation); document.body.classList.toggle("no-jump", d.jump === false); document.body.classList.toggle("no-editor", !d.editor); S.cards = d.cards; S.tasks = d.tasks || []; S.terminals = d.terminals; S.haiku = d.haiku; S.board = d.board || S.board; document.documentElement.classList.toggle("planet-mars", d.planet === "mars"); render();
   // Лічильники панелі «Проєкти» оновлюємо разом із дошкою, але не посеред введення у формі.
   if (S.view === "projects" && !document.activeElement?.matches("input")) loadProjects(); }
 fetch("/api/board").then(r => r.json()).then(apply);
@@ -887,6 +898,6 @@ Themes.fill(document.getElementById("theme"));
 
 
 </script>
-<script src="/vendor/xterm.js"></script><script src="/vendor/addon-fit.js"></script><script src="/vendor/addon-web-links.js"></script><script src="/terminal.js"></script>
+<script src="/vendor/xterm.js"></script><script src="/vendor/addon-fit.js"></script><script src="/vendor/addon-web-links.js"></script><script src="/terminal.js"></script><script src="/tasks.js"></script>
 </body>
 </html>
