@@ -143,6 +143,19 @@ class TermApiTest(unittest.TestCase):
             self.service.say("aaa", self.tmp.name, "ще")
         self.assertEqual(len(prompts), 2)
 
+    def test_board_terminal_without_conversation_gets_a_card(self):
+        """Claude ще не почав розмову (питає «довіряти теці?»): картка є одразу, з терміналом і «чекає на вас»."""
+        t = self.board.tasks.add(self.tmp.name, "p", "Мобільний вигляд")
+        self.board.tasks.update(t["id"], state="running", session_id="pend1", worktree=self.tmp.name)
+        self.terms.start("pend1", self.tmp.name)
+        self.terms.start("pend2", self.tmp.name)
+        self.board.scan()
+        c = self.board.card("pend1")
+        self.assertEqual((c["state"], c["term"], c["title"], c["project"], c["cwd"]), ("waiting", True, f"#{t['id']} Мобільний вигляд", "p", self.tmp.name))
+        self.assertIn("термінал", c["summary"]["waiting_for"])
+        self.assertEqual(self.board.card("pend2")["title"], "Новий чат")
+        self.assertFalse(self.board.card("aaa")["term"])  # звичайна закрита розмова — як і була
+
     def test_full_cycle(self):
         self.assertEqual(self.open(start=False), (409, {"error": "розмову закрито", "closed": True}))
         key, r = self.started()

@@ -31,7 +31,7 @@ window.Tasks = (() => {
       running: (card ? btn("card", "Картка агента", "primary") : "") + cancel(),
       review: btn("accept", "Прийняти", "primary") + btn("return", returning === t.id ? "Надіслати агенту" : "Повернути з коментарем") + btn("editor", "VS Code") + btn("card", "Картка") + cancel(),
       conflict: btn("fix", "Попросити агента виправити", "primary") + btn("card", "Картка") + cancel(),
-      done: "", cancelled: del("Видалити"),
+      done: "", cancelled: btn("restore", "↩ Повернути в список", "primary") + del("Видалити"),
     }[t.state];
     const editable = ["draft", "todo"].includes(t.state);
     return `<div class="td">
@@ -112,7 +112,7 @@ window.Tasks = (() => {
       const r = await post("/api/editor", {path: t.worktree || t.root});
       return toast(r.ok ? "Відкриваю у VS Code" : r.error || "Не вдалося");
     }
-    const labels = {accept: "Прийнято", fix: "Агента попрошено виправити", cancel: "Скасовано"};
+    const labels = {accept: "Прийнято", fix: "Агента попрошено виправити", cancel: "Скасовано", restore: "Задача знову в списку «Зробити»"};
     const r = await post("/api/tasks/" + a, {id});
     toast(r.error || (r.result === "conflict" ? "⚠ Конфлікт злиття: попросіть агента виправити" : labels[a]));
     render();

@@ -63,9 +63,10 @@ class Runner:
             board.scan()
             board.bump()
             return 200, result
-        if action in ("accept", "fix", "cancel", "return"):
+        if action in ("accept", "fix", "cancel", "return", "restore"):
             tid = body.get("id")
             code, data = {"accept": lambda: self.accept(tid), "fix": lambda: self.fix(tid), "cancel": lambda: self.cancel(tid),
+                          "restore": lambda: self.restore(tid),
                           "return": lambda: self.give_back(tid, body.get("text"))}[action]()
             board.scan()
             board.bump()
@@ -255,6 +256,19 @@ class Runner:
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_BODY:
             return 400, {"error": f"напишіть коментар (до {MAX_BODY} символів)"}
         return self._say(tid, ("review",), lambda t: text.strip())
+
+    def restore(self, tid) -> tuple[int, dict]:
+        """Скасовану задачу — знову в «Зробити». Гілка скасованого запуску лишається; новий запуск візьме іншу назву."""
+        with self._lock:
+            try:
+                task = self._task(tid, "cancelled")
+            except TaskError as exc:
+                return 409, {"error": str(exc)}
+            if task["worktree"] and Path(task["worktree"]).exists():
+                return 409, {"error": f"лишився worktree з незакоміченими змінами: {task['worktree']} — приберіть його"}
+            self.tasks.update(tid, state="todo", session_id=None, mode=None, branch=None, worktree=None, base_branch=None,
+                              report=None, error=None)
+            return 200, {"ok": True}
 
     def cancel(self, tid) -> tuple[int, dict]:
         with self._lock:

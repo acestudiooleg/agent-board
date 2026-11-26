@@ -72,6 +72,25 @@ class RunnerTest(unittest.TestCase):
             self.assertEqual(self.runner.report({"action": "add", "session": session, "title": "x"})[0], 409, session)
         self.assertEqual(self.tasks.list(), [])
 
+    def test_restore_cancelled_to_todo(self):
+        t = self.tasks.add(str(self.repo), "shop", "Задача")
+        self.runner.run([t["id"]])
+        self.runner.cancel(t["id"])
+        self.assertEqual(self.runner.restore(t["id"]), (200, {"ok": True}))
+        t2 = self.tasks.get(t["id"])
+        self.assertEqual((t2["state"], t2["session_id"], t2["branch"], t2["worktree"], t2["mode"]), ("todo", None, None, None, None))
+        self.assertEqual(self.runner.restore(t["id"])[0], 409, "уже не скасована")
+        self.assertEqual(self.runner.run([t["id"]])["started"], [t["id"]], "можна запустити знову: нова гілка з суфіксом")
+
+    def test_restore_refuses_while_dirty_worktree_left(self):
+        t = self.tasks.add(str(self.repo), "shop", "Задача")
+        self.runner.run([t["id"]])
+        Path(self.tasks.get(t["id"])["worktree"], "a.txt").write_text("незакомічене\n")
+        self.runner.cancel(t["id"])
+        code, data = self.runner.restore(t["id"])
+        self.assertEqual(code, 409)
+        self.assertIn("worktree", data["error"])
+
     def test_slug(self):
         self.assertEqual(slug("Фільтр за ціною!"), "filtr-za-tsinoiu")
         self.assertEqual(slug("!!!"), "task")

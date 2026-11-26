@@ -24,6 +24,7 @@ class TermService:
         self.close_after = close_after  # секунд простою архівної картки до автозакриття; 0 — не закривати
         self.idle_since: dict[str, float] = {}
         self.open_count = 0
+        self.pane_sids: set[str] = set()
         self.viewers = Viewers(terminals)
         self.sessions_dir = board.cfg.claude_dir / "sessions"
         self.takeover = Takeover(self.sessions_dir, terminals, state_of=lambda sid: (board.card(sid) or {}).get("state"))
@@ -37,6 +38,7 @@ class TermService:
         except TerminalError:
             panes = {}
         self.open_count = len(panes)
+        self.pane_sids = {name[len(PREFIX):] for name in panes}  # для карток терміналів, де розмови ще немає
 
         def fields(sid: str, lv: LiveSession | None) -> dict:
             return {"term": bool(lv and self.terminals.name_for_pid(lv.pid, panes)), "live_kind": lv.kind if lv else None,

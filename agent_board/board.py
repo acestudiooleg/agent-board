@@ -45,6 +45,7 @@ class Board:
         self.changed = threading.Condition()
         self.tasks = Tasks(cfg.db_path)
         self.term = None       # TermService, якщо сервер його створив
+        self._first_seen: dict[str, float] = {}  # коли дошка вперше побачила термінал без розмови
         self.term_info = None  # TermService: стан термінала картки
         self.runner = None     # Runner (запуск агентів на задачі), якщо є термінали дошки
         self.summarizer = None
@@ -228,8 +229,39 @@ class Board:
                 "version": t.version,
                 **term_fields(sid, lv),
             })
+        cards += self._pending(cards, now)
         cards.sort(key=lambda c: -c["last_activity"])
         return cards
+
+    def _pending(self, cards: list[dict], now: float) -> list[dict]:
+        """Термінал дошки є, а розмови ще немає (Claude питає «довіряти теці?» чи тільки стартує): картка одразу,
+        щоб було видно, де працює задача, і можна відкрити її термінал."""
+        known = {c["id"] for c in cards}
+        sids = sorted((self.term.pane_sids if self.term else set()) - known)
+        if not sids:
+            return []
+        by_sid = {t["session_id"]: t for t in self.tasks.list() if t["session_id"]}
+        composers = self.tasks.composers()
+        out = []
+        for sid in sids:
+            task, comp = by_sid.get(sid), composers.get(sid)
+            project = (task or comp or {}).get("project") or "?"
+            cwd = (task and (task["worktree"] or task["root"])) or (comp and comp["root"]) or ""
+            family, icon = family_of(project, self.cfg.families)
+            title = f"#{task['id']} {task['title']}" if task else "✎ Створення задачі" if comp else "Новий чат"
+            first = self._first_seen.setdefault(sid, now)
+            out.append({
+                "id": sid, "title": title, "name": title, "ai_title": None, "project": project, "worktree": None,
+                "family": family, "icon": icon, "project_icon": self.store.project_icons().get(project),
+                "project_root": (task or comp or {}).get("root") or cwd, "project_kind": "pending", "cwd": cwd, "branch": (task or {}).get("branch"),
+                "resume": "", "state": "waiting", "live_status": None, "pid": None, "live_waiting_for": "", "background": 0,
+                "old_tab_live": False, "last_activity": first, "first_user": "", "last_user": "", "last_agent": "",
+                "related": [], "likely_project": None,
+                "summary": {"about": title, "waiting_for": "Claude ще не почав розмову — відкрийте термінал: він може чекати на вашу відповідь (наприклад, «довіряти цій теці?»)."},
+                "summary_mode": "disabled", "summary_fresh": True, "summary_error": None, "mark": None, "version": 0,
+                "term": True, "live_kind": None, "armed": False, "take_error": None,
+            })
+        return out
 
     def _enqueue(self, cards: list[dict], now: float) -> None:
         if not self.summarizer:
