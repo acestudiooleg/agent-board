@@ -637,8 +637,11 @@ function renderPanel() {
   const open = !!c || S.view === "projects" || S.view === "new";
   el.classList.toggle("open", open);
   document.body.classList.toggle("panel-open", open);
-  document.body.classList.toggle("tab-term", !!c && (S.tab === "term" || c.fresh));
-  if (window.Term) Term.show(c && (S.tab === "term" || c.fresh) ? c : null);
+  // Строго true/false: toggle(клас, undefined) не задає стан, а перемикає — тоді кожне оновлення дошки
+  // перекидало б зі «Звіту» на «Термінал» і назад (у звичайної картки c.fresh — undefined).
+  const termTab = !!c && (S.tab === "term" || !!c.fresh);
+  document.body.classList.toggle("tab-term", termTab);
+  if (window.Term) Term.show(termTab ? c : null);
   setHtml("panel-tabs", !c || !window.Term ? "" : `<button class="tab ${S.tab === "report" ? "on" : ""}" data-tab="report" ${c.fresh ? "disabled" : ""}>Звіт</button>
     <button class="tab ${S.tab === "term" ? "on" : ""}" data-tab="term">⌨ Термінал${c.term ? " ●" : ""}</button>
     <button data-act="new" data-project="${esc(c.project)}" title="Новий чат у проєкті «${esc(c.project)}»">＋</button>
