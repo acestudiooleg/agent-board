@@ -63,7 +63,7 @@ window.Tasks = (() => {
 
   async function act(a, el, S) {
     const id = +el.dataset.id;
-    if (a === "compose") return compose(S);
+    if (a === "compose") return compose(S, el.dataset.project || S.project || S.cards.find(c => c.id === S.sel)?.project);
     if (a === "save") {
       const box = el.closest(".task");
       const r = await post("/api/tasks", {action: "edit", id, title: box.querySelector(".te-title").value, body: box.querySelector(".te-body").value});
@@ -138,11 +138,12 @@ window.Tasks = (() => {
     if (box && k) (drafts[+box.dataset.task] ||= {})[k.slice(3)] = e.target.value;
   });
   // «＋ Нова задача»: Claude у корені проєкту в панелі з терміналом; диктуєте — він розписує й додає задачу сам.
-  async function compose(S) {
+  async function compose(S, project) {
+    if (!project) return toast("Виберіть проєкт угорі або відкрийте картку проєкту");
     if (busy) return;
     busy = true;
     let r;
-    try { r = await post("/api/tasks/compose", {project: S.project}); } catch (e) { r = {error: "дошка не відповідає"}; }
+    try { r = await post("/api/tasks/compose", {project}); } catch (e) { r = {error: "дошка не відповідає"}; }
     finally { busy = false; }
     if (r.full) window.showTerminals?.();
     if (!r.id) return toast(r.error || "Не вдалося відкрити Claude");
