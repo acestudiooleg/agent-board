@@ -96,7 +96,7 @@ def ahead(root: str, base: str, branch: str) -> int:
     """Скільки комітів гілки ще немає в base."""
     _branch_ok(base)
     _branch_ok(branch)
-    return int(_git(root, "rev-list", "--count", f"{base}..{branch}").stdout.strip() or 0)
+    return int(_git(root, "rev-list", "--count", f"{base}..{branch}", "--").stdout.strip() or 0)
 
 
 def check_merge(root: str, branch: str, base: str) -> None:

@@ -139,6 +139,8 @@ class ApiTest(unittest.TestCase):
                      {"id": "zzz", "path": "/etc"}):
             self.assertEqual(self.post(body)[0], 404, body)
         self.assertEqual(self.post({"id": "bbb"})[0], 404)  # теки вже немає
+        self.board.tasks.update(self.board.tasks.add(str(self.project), "x", "без git")["id"], state="running")
+        self.assertEqual(self.post({})[0], 404)  # у задачі без git worktree порожній: None не має збігатися з відсутнім path
         self.assertEqual(self.launched, [])
 
     def test_editor_missing_or_broken(self):
