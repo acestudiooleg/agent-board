@@ -286,9 +286,17 @@ class Board:
             self.version += 1
             self.changed.notify_all()
 
-    def task_root(self, root) -> dict | None:
-        """Тека проєкту для задач: лише одна з тих, які дошка вже знає (як для «Нового чату»)."""
-        return next((f for f in self.folders() if f["path"] == root), None) if isinstance(root, str) else None
+    def project_root(self, name) -> dict | None:
+        """Тека проєкту для задач: ваш проєкт із «Проєктів», інакше корінь найсвіжішої картки (не worktree й не cwd)."""
+        if not isinstance(name, str):
+            return None
+        for path, n in self.store.projects():
+            if n == name and Path(path).is_dir():
+                return {"path": path, "project": name}
+        roots = [c for c in self.snapshot()[1] if c["project"] == name and c["project_root"] and Path(c["project_root"]).is_dir()]
+        if not roots:
+            return None
+        return {"path": max(roots, key=lambda c: c["last_activity"])["project_root"], "project": name}
 
     # ---------- API для сервера ----------
     def snapshot(self) -> tuple[int, list[dict]]:

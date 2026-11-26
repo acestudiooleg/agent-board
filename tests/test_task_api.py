@@ -43,7 +43,7 @@ class TaskApiTest(unittest.TestCase):
 
     def test_add_edit_confirm_delete(self):
         version = self.board.snapshot()[0]
-        status, t = self.post("/api/tasks", {"action": "add", "root": str(self.project), "title": "Фільтр"})
+        status, t = self.post("/api/tasks", {"action": "add", "project": "shop", "title": "Фільтр"})
         self.assertEqual((status, t["project"], t["state"]), (200, "shop", "todo"))
         self.assertGreater(self.board.snapshot()[0], version, "сторінки отримують подію")
         self.assertEqual(board_payload(self.board)["tasks"][0]["title"], "Фільтр")
@@ -54,10 +54,11 @@ class TaskApiTest(unittest.TestCase):
         self.assertEqual(board_payload(self.board)["tasks"], [])
 
     def test_rejects(self):
-        for body in ({"action": "add", "root": "/etc", "title": "x"}, {"action": "add", "root": str(self.project), "title": ""},
+        for body in ({"action": "add", "project": "nope", "title": "x"}, {"action": "add", "root": "/etc", "title": "x"}, {"action": "add", "project": "shop", "title": ""},
+                     {"action": "edit", "id": True, "title": "x"},
                      {"action": "edit", "id": 99, "title": "x"}, {"action": "nope"}, {"action": "edit", "id": "1", "title": "x"}):
             self.assertEqual(self.post("/api/tasks", body)[0], 400, body)
-        self.assertEqual(self.post("/api/tasks", {"action": "add", "root": str(self.project), "title": "x"}, origin=False)[0], 403)
+        self.assertEqual(self.post("/api/tasks", {"action": "add", "project": "shop", "title": "x"}, origin=False)[0], 403)
 
     def test_tasks_script_is_served(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
@@ -65,3 +66,24 @@ class TaskApiTest(unittest.TestCase):
         r = conn.getresponse()
         self.assertEqual((r.status, r.getheader("Content-Type").split(";")[0]), (200, "text/javascript"))
         self.assertIn(b"window.Tasks", r.read())
+
+    def test_edit_only_draft_or_todo(self):
+        t = self.post("/api/tasks", {"action": "add", "project": "shop", "title": "a"})[1]
+        self.board.tasks.update(t["id"], state="running")
+        self.assertEqual(self.post("/api/tasks", {"action": "edit", "id": t["id"], "title": "b"})[0], 400)
+        self.assertEqual(self.board.tasks.get(t["id"])["title"], "a")
+
+    def test_worktree_card_is_not_the_root(self):
+        wt = self.root / "server/shop-wt"
+        wt.mkdir(parents=True)
+        (wt / ".git").write_text(f"gitdir: {self.project}/.git/worktrees/x\n")
+        write_lines(self.root / "claude/projects/-w/bbb.jsonl", [human("ще", cwd=str(wt)), assistant("ок")])
+        self.board.scan()
+        self.assertEqual(self.board.project_root("shop"), {"path": str(self.project), "project": "shop"})
+        self.assertIsNone(self.board.project_root("nope"))
+
+    def test_user_project_path_wins(self):
+        other = self.root / "elsewhere"
+        other.mkdir()
+        self.board.save_project(str(other), "shop")
+        self.assertEqual(self.board.project_root("shop")["path"], str(other))

@@ -256,13 +256,16 @@ def make_handler(board: Board, cfg: Config, launcher=subprocess.Popen, terminato
             action, tid = body.get("action"), body.get("id")
             try:
                 if action == "add":
-                    folder = board.task_root(body.get("root"))
+                    folder = board.project_root(body.get("project"))
                     if not folder:
-                        return self._json(400, {"error": "невідома тека — додайте її в «Проєкти»"})
+                        return self._json(400, {"error": "невідомий проєкт або тека — додайте її в «Проєкти»"})
                     task = board.tasks.add(folder["path"], folder["project"], body.get("title"), body.get("body") or "")
-                elif not isinstance(tid, int):
+                elif type(tid) is not int:
                     return self._json(400, {"error": "bad request"})
                 elif action == "edit":
+                    cur = board.tasks.get(tid)
+                    if cur and cur["state"] not in ("draft", "todo"):
+                        return self._json(400, {"error": "задачу в роботі вже не змінити"})
                     fields = {k: body[k] for k in ("title", "body") if k in body}
                     task = board.tasks.update(tid, **fields)
                 elif action == "confirm":

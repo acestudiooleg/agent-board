@@ -3,7 +3,11 @@ window.Tasks = (() => {
   const ICON = {draft: "✎", todo: "☐", running: "◐", review: "◎", conflict: "⚠", done: "☑", cancelled: "✕"};
   const ORDER = ["review", "conflict", "running", "todo", "draft", "done", "cancelled"];
   const picked = new Set();
-  let open = null, folders = [];
+  const drafts = {};  // незбережені правки відкритих задач: id → {title, body, comment}
+  let open = null, armed = null, busy = false;  // armed: задача, видалення якої чекає другого кліку
+  const narrow = () => matchMedia("(max-width:900px)").matches;
+  const stored = () => { try { return localStorage.getItem("tasksCollapsed"); } catch (e) { return null; } };
+  const collapsed = () => narrow() && (stored() ?? "1") === "1";
 
   function rows(list, cards) {
     return list.sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.id - b.id).map(t => {
@@ -17,18 +21,20 @@ window.Tasks = (() => {
   }
 
   function detail(t, card) {
+    const d = drafts[t.id] || {};
+    const del = (text) => btn("delete", armed === t.id ? "Точно видалити?" : text, armed === t.id ? "danger" : "");
     const btn = (act, text, cls = "") => `<button class="${cls}" data-tact="${act}" data-id="${t.id}">${text}</button>`;
     const acts = {
-      draft: btn("confirm", "Підтвердити", "primary") + btn("delete", "✕"),
-      todo: btn("delete", "Видалити"),
+      draft: btn("confirm", "Підтвердити", "primary") + del("✕"),
+      todo: del("Видалити"),
       running: (card ? btn("card", "Картка агента", "primary") : "") + btn("cancel", "Скасувати"),
       review: btn("accept", "Прийняти", "primary") + btn("return", "Повернути з коментарем") + btn("editor", "VS Code") + btn("card", "Картка") + btn("cancel", "Скасувати"),
       conflict: btn("fix", "Попросити агента виправити", "primary") + btn("card", "Картка") + btn("cancel", "Скасувати"),
-      done: "", cancelled: btn("delete", "Видалити"),
+      done: "", cancelled: del("Видалити"),
     }[t.state];
     const editable = ["draft", "todo"].includes(t.state);
     return `<div class="td">
-      ${editable ? `<input class="te-title" value="${esc(t.title)}" maxlength="300"><textarea class="te-body" rows="4" placeholder="Опис: що зробити, як перевірити">${esc(t.body)}</textarea>${btn("save", "Зберегти")}`
+      ${editable ? `<input class="te-title" value="${esc(d.title ?? t.title)}" maxlength="300"><textarea class="te-body" rows="4" placeholder="Опис: що зробити, як перевірити">${esc(d.body ?? t.body)}</textarea>${btn("save", "Зберегти")}`
                  : (t.body ? `<div class="md">${md(t.body)}</div>` : "")}
       ${t.report ? `<h3>Звіт агента</h3><div class="md">${md(t.report)}</div>` : ""}
       ${t.error ? `<p class="warn">⚠️ ${esc(t.error)}</p>` : ""}
@@ -41,11 +47,15 @@ window.Tasks = (() => {
     const list = S.project ? all.filter(t => t.project === S.project) : all;
     const groups = S.project ? [S.project] : [...new Set(list.map(t => t.project))];
     const todo = [...picked].filter(id => all.some(t => t.id === id && t.state === "todo")).length;
-    const root = folders.find(f => f.project === S.project)?.path || "";
-    return `<h2>Задачі${S.project ? " · " + esc(S.project) : ""}</h2>
-      ${S.project ? `<div class="tadd"><input id="task-new" placeholder="＋ задача…  (Enter)" maxlength="300" data-root="${esc(root)}"></div>`
+    const drafted = list.filter(t => t.state === "draft").length;
+    const fold = collapsed();
+    const head = `<h2 data-ttoggle="1" style="${narrow() ? "cursor:pointer" : ""}">${narrow() ? (fold ? "▸ " : "▾ ") : ""}Задачі${S.project ? " · " + esc(S.project) : ""}${fold && list.length ? ` (${list.length})` : ""}</h2>`;
+    if (fold) return head;
+    return `${head}
+      ${S.project ? `<div class="tadd"><input id="task-new" placeholder="＋ задача…  (Enter)" maxlength="300"></div>`
                   : `<p class="raw">Виберіть проєкт угорі, щоб додати задачу.</p>`}
       ${groups.map(g => `${S.project ? "" : `<h3>${esc(g)}</h3>`}${rows(list.filter(t => t.project === g), S.cards)}`).join("") || `<p class="raw">Задач поки немає.</p>`}
+      ${drafted >= 2 ? `<div class="trun"><button data-tact="confirm-all">Підтвердити всі (${drafted})</button></div>` : ""}
       ${todo ? `<div class="trun"><button class="primary" data-tact="run" data-mode="agent">▶ Агентами (${todo})</button></div>` : ""}`;
   }
 
@@ -54,9 +64,19 @@ window.Tasks = (() => {
     if (a === "save") {
       const box = el.closest(".task");
       const r = await post("/api/tasks", {action: "edit", id, title: box.querySelector(".te-title").value, body: box.querySelector(".te-body").value});
+      if (!r.error) delete drafts[id];
       return r.error ? toast(r.error) : toast("Збережено");
     }
+    if (a === "confirm-all") {
+      for (const t of S.tasks.filter(t => t.state === "draft" && (!S.project || t.project === S.project))) {
+        const r = await post("/api/tasks", {action: "confirm", id: t.id});
+        if (r.error) return toast(r.error);
+      }
+      return;
+    }
+    if (a === "delete" && armed !== id) { armed = id; return render(); }
     if (a === "confirm" || a === "delete") {
+      armed = null;
       const r = await post("/api/tasks", {action: a, id});
       return r.error && toast(r.error);
     }
@@ -68,6 +88,12 @@ window.Tasks = (() => {
   }
 
   document.addEventListener("click", e => {
+    if (e.target.closest("#tasks")) {
+      const hd = e.target.closest("[data-ttoggle]");
+      if (hd && narrow()) { try { localStorage.setItem("tasksCollapsed", collapsed() ? "0" : "1"); } catch (x) {} return render(); }
+      const keep = e.target.closest('[data-tact="delete"]');
+      if (armed !== null && !keep) { armed = null; render(); }
+    }
     const pick = e.target.closest("[data-pick]");
     if (pick) { pick.checked ? picked.add(+pick.dataset.pick) : picked.delete(+pick.dataset.pick); return render(); }
     const b = e.target.closest("[data-tact]");
@@ -75,15 +101,36 @@ window.Tasks = (() => {
     const row = e.target.closest(".task .tt");
     if (row) { const id = +row.closest(".task").dataset.task; open = open === id ? null : id; render(); }
   });
-  document.addEventListener("keydown", async e => {
-    if (e.key !== "Enter" || e.target.id !== "task-new" || !e.target.value.trim()) return;
-    const r = await post("/api/tasks", {action: "add", root: e.target.dataset.root, title: e.target.value});
-    if (r.error) return toast(r.error);
-    e.target.value = "";
+  document.addEventListener("input", e => {
+    const box = e.target.closest?.(".task");
+    const k = ["te-title", "te-body", "te-comment"].find(c => e.target.classList.contains(c));
+    if (box && k) (drafts[+box.dataset.task] ||= {})[k.slice(3)] = e.target.value;
   });
-  async function loadFolders() {
-    try { folders = (await (await fetch("/api/folders")).json()).folders || []; } catch (e) {}
+  document.addEventListener("keydown", async e => {
+    if (e.key !== "Enter" || e.isComposing || e.target.id !== "task-new" || !e.target.value.trim() || busy) return;
+    busy = true;
+    const input = e.target;
+    try {
+      const r = await post("/api/tasks", {action: "add", project: window.S.project, title: input.value});
+      if (r.error) return toast(r.error);
+      input.value = "";
+      (document.getElementById("task-new") || input).focus();
+    } finally { busy = false; }
+  });
+  // Відмальовує колонку, не гублячи фокус, текст і виділення в полях (дошка оновлюється на кожну подію).
+  function mount(S) {
+    const root = document.getElementById("tasks"), el = document.activeElement;
+    let sel = null;
+    if (el && root.contains(el) && /^(INPUT|TEXTAREA)$/.test(el.tagName) && el.type !== "checkbox") {
+      const box = el.closest(".task"), cls = [...el.classList].find(c => c.startsWith("te-"));
+      sel = {q: el.id ? "#" + el.id : box && cls ? `.task[data-task="${box.dataset.task}"] .${cls}` : null, v: el.value, a: el.selectionStart, b: el.selectionEnd};
+    }
+    setHtml("tasks", html(S));
+    if (!sel?.q) return;
+    const n = root.querySelector(sel.q);
+    if (!n || n === document.activeElement) return;
+    n.value = sel.v; n.focus();
+    try { n.setSelectionRange(sel.a, sel.b); } catch (x) {}
   }
-  loadFolders();
-  return {html, picked, loadFolders};
+  return {html, picked, mount};
 })();

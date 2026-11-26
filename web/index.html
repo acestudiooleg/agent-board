@@ -52,6 +52,7 @@ input[type=checkbox]{accent-color:var(--cyan)}
 .chip.on{background:rgba(67,230,255,.16);border-color:var(--cyan);color:#fff;box-shadow:0 0 14px rgba(67,230,255,.35)}
 main{padding:0 20px 28px;transition:margin-right .25s;display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr);gap:20px;align-items:start}
 #tasks{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;padding:12px;border:1px solid var(--line);border-radius:14px;background:rgba(8,20,40,.55);zoom:var(--fz-board,1)}
+body.panel-open main{grid-template-columns:minmax(0,1fr)}body.panel-open #tasks{display:none}
 #tasks h2{margin:0 0 10px}#tasks h3{font-size:12px;color:var(--muted);margin:12px 0 4px;letter-spacing:.06em}
 #tasks input#task-new{width:100%;box-sizing:border-box;padding:7px 10px;border-radius:8px;border:1px solid var(--line-hi);background:rgba(8,20,40,.75);color:var(--ink);font:inherit}
 .task{padding:6px 4px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
@@ -59,6 +60,7 @@ main{padding:0 20px 28px;transition:margin-right .25s;display:grid;grid-template
 .task.review .ti{color:#ffd166}.task.conflict .ti{color:#ff5c8a}.task.running .ti{color:var(--cyan)}
 .task .tw{font-size:11px;color:#ffb3c7}.task .td{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:6px 0}
 .task .te-title,.task .te-body{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line-hi);background:rgba(8,20,40,.75);color:var(--ink)}
+.tacts button.danger{border-color:#ff5c8a;color:#ffb3c7}
 .tacts,.trun{display:flex;flex-wrap:wrap;gap:6px}.trun{margin-top:10px}
 body.panel-open main{margin-right:var(--panel-w)}
 #room{min-width:0;zoom:var(--fz-board,1)}
@@ -557,8 +559,9 @@ function render() {
   const pcounts = {}, pIcons = {};
   S.cards.forEach(c => { pIcons[c.project] = c.project_icon || pIcons[c.project] || c.icon;
     if (!["done", "snoozed"].includes(c.state)) pcounts[c.project] = (pcounts[c.project] || 0) + 1; });
+  (S.tasks || []).forEach(t => { if (!pIcons[t.project]) pIcons[t.project] = ""; if (!pcounts[t.project] && !(t.state === "done" || t.state === "cancelled")) pcounts[t.project] = 0; });
   const projs = Object.keys(pcounts).sort((a, b) => pcounts[b] - pcounts[a] || a.localeCompare(b));
-  if (S.project && !pcounts[S.project]) S.project = null;
+  if (S.project && pcounts[S.project] === undefined) S.project = null;
   setHtml("chips", [`<button class="chip ${S.project ? "" : "on"}" data-p="">Усі</button>`,
     ...projs.map(p => `<button class="chip ${S.project === p ? "on" : ""}" data-p="${esc(p)}">${pIcons[p] ? esc(pIcons[p]) + " " : ""}${esc(p)} ${pcounts[p]}</button>`)].join(""));
   const lost = S.onlyTerm ? T.open - S.cards.filter(c => c.term).length : 0;
@@ -569,7 +572,7 @@ function render() {
     if (z.list) return `<h2>${z.title} · ${list.length}</h2><div>${listHtml(list)}</div>`;
     return `<h2>${z.title} · ${list.length}</h2><div class="${z.compact ? "compact" : "grid"}">${list.map(z.compact ? chipHtml : cardHtml).join("")}</div>`;
   }).join("") || `<p class="raw">Тут поки порожньо.</p>`);
-  if (window.Tasks) setHtml("tasks", Tasks.html(S));
+  if (window.Tasks) Tasks.mount(S);
   renderPanel();
 }
 const ICONS = ["🩻","🧠","🏥","📄","📊","🧪","🛠","⚙️","🚀","🛒","🌐","📱","🤖","🎬","📚","🎨","🏠","💡","🔒","🧾","📦","🗂","⭐","🔥"];
