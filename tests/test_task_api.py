@@ -143,6 +143,27 @@ class TaskApiTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True), redirect_stderr(io.StringIO()):
             self.assertEqual(task_cli.main(["review", str(t["id"]), "x"]), 1)  # не з терміналу дошки
 
+    def test_compose_through_api_and_cli_add(self):
+        from agent_board import task_cli
+        from agent_board.runner import Runner
+        from agent_board.server import board_payload
+        from tests.test_runner import FakeTerminals
+        terms = FakeTerminals()
+        self.board.runner = Runner(self.board.tasks, terms, self.root / "wt")
+        self.assertEqual(self.post("/api/tasks/compose", {"project": "nope"})[0], 400)
+        status, d = self.post("/api/tasks/compose", {"project": "shop"})
+        self.assertEqual((status, d["project"], d["root"]), (200, "shop", str(self.project)))
+        self.assertEqual(board_payload(self.board)["composers"], {d["id"]: {"root": str(self.project), "project": "shop"}})
+        with mock.patch.dict(os.environ, {"AGENT_BOARD_PORT": str(self.port), "AGENT_BOARD_SESSION": d["id"]}), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(task_cli.main(["add", "Фільтр за ціною", "Що зробити:", "фільтр"]), 0)
+            self.assertEqual(task_cli.main(["add"]), 2)
+        with mock.patch.dict(os.environ, {"AGENT_BOARD_PORT": str(self.port), "AGENT_BOARD_SESSION": "інша"}), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(task_cli.main(["add", "x"]), 1)
+        self.assertIn("Нова задача", err.getvalue())
+        self.assertEqual([(t["title"], t["state"], t["body"]) for t in self.board.tasks.list()], [("Фільтр за ціною", "todo", "Що зробити: фільтр")])
+        terms.free = 0
+        self.assertTrue(self.post("/api/tasks/compose", {"project": "shop"})[1].get("full"))
+
     def test_cli_board_down(self):
         from agent_board import task_cli
         with mock.patch.dict(os.environ, {"AGENT_BOARD_PORT": "1"}), redirect_stderr(io.StringIO()) as err:

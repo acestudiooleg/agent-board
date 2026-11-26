@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import worktrees as wt
 from .tasks import MAX_BODY, TaskError, Tasks
-from .terminal import TerminalError
+from .terminal import TerminalError, TerminalsFull
 
 log = logging.getLogger("agent_board")
 OUTSIDE = "агент працює в іншому терміналі — закрийте його або заберіть у дошку"
@@ -32,6 +32,16 @@ def agent_prompt(task: dict, git: bool) -> str:
             "Якщо потрібне моє рішення — спитай тут, у розмові.\n"
             f"Коли закінчиш, виконай: agent-board task review {task['id']} \"2–3 речення: що зроблено і як перевірити\"\n"
             "Текст звіту — звичайний текст у подвійних лапках, без символів ` і $.")
+
+
+def compose_prompt(project: str) -> str:
+    """Починається з «Створення задачі»: промпт іде в argv claude, тож не має бути схожим на ключ."""
+    return (f"Створення задачі для проєкту «{project}» на дошці. Я продиктую задачу (розпізнавання мови буває з помилками).\n"
+            "1. Зрозумій, що треба. Якщо чогось бракує — 1–3 коротких запитання. Код проєкту можна читати, але нічого не змінюй.\n"
+            "2. Розпиши задачу: назва до 80 символів; опис — що зробити, критерії готовності, як перевірити. Стисло.\n"
+            "3. Покажи мені, а після мого «так» виконай: agent-board task add \"назва\" \"опис\"\n"
+            "Текст — у подвійних лапках, без символів ` і $. Кілька задач — кожну окремою командою.\n"
+            "Зараз відповідай лише: «Диктуйте задачу» — і чекай.")
 
 
 class Runner:
@@ -60,6 +70,16 @@ class Runner:
             board.scan()
             board.bump()
             return code, data
+        if action == "compose":
+            folder = board.project_root(body.get("project"))
+            if not folder:
+                return 400, {"error": "виберіть проєкт угорі"}
+            try:
+                sid = self.compose(folder["path"], folder["project"])
+            except TerminalError as exc:
+                return 409, {"error": str(exc), **({"full": True} if isinstance(exc, TerminalsFull) else {})}
+            board.bump()
+            return 200, {"id": sid, "project": folder["project"], "root": folder["path"]}
         if action == "report":
             code, data = self.report(body)
             if code == 200:
@@ -67,12 +87,25 @@ class Runner:
             return code, data
         return 404, {"error": "not found"}
 
+    def compose(self, root: str, project: str) -> str:
+        """«＋ Нова задача»: Claude у корені проєкту, якому ви диктуєте задачу; він додає її командою `agent-board task add`."""
+        sid = str(uuid.uuid4())
+        self.terminals.start(sid, root, 100, 34, new=True, prompt=compose_prompt(project))
+        self.tasks.add_composer(sid, root, project)
+        return sid
+
     def report(self, body: dict) -> tuple[int, dict]:
         """Від `agent-board task`: review / note для задачі в роботі, draft — нова чернетка в корені проєкту дошки."""
         action, text = body.get("action"), body.get("text") or ""
         if not isinstance(text, str) or len(text) > 20000:
             return 400, {"error": "bad text"}
         try:
+            if action == "add":
+                composer = self.tasks.composers().get(body.get("session")) if isinstance(body.get("session"), str) else None
+                if not composer:
+                    return 409, {"error": "додавати задачі може лише розмова «＋ Нова задача»"}
+                title = body.get("title")
+                return 200, {"ok": True, "id": self.tasks.add(composer["root"], composer["project"], title, text)["id"]}
             if action == "draft":
                 root, title = body.get("root"), body.get("title")
                 if not isinstance(root, str) or not isinstance(title, str):

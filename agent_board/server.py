@@ -38,7 +38,7 @@ def board_payload(board: Board) -> dict:
     version, cards = board.snapshot()
     return {"version": version, "build": BUILD, "jump": system.can_open_window(), "editor": bool(editor.command()), "dictation": bool(board.term and board.term.dictation.available),
             "terminals": {"open": board.term.open_count, "max": board.term.terminals.max_terminals} if board.term else None, "board": board.cfg.board_name, "planet": board.cfg.planet, "cards": cards,
-            "tasks": board.tasks.list(board.cfg.max_age_days),
+            "tasks": board.tasks.list(board.cfg.max_age_days), "composers": board.tasks.composers(),
             "haiku": board.summary_status()}
 
 

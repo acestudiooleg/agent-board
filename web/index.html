@@ -54,7 +54,6 @@ main{padding:0 20px 28px;transition:margin-right .25s;display:grid;grid-template
 #tasks{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;padding:12px;border:1px solid var(--line);border-radius:14px;background:rgba(8,20,40,.55);zoom:var(--fz-board,1)}
 body.panel-open main{grid-template-columns:minmax(0,1fr)}body.panel-open #tasks{display:none}
 #tasks h2{margin:0 0 10px}#tasks h3{font-size:12px;color:var(--muted);margin:12px 0 4px;letter-spacing:.06em}
-#tasks input#task-new{width:100%;box-sizing:border-box;padding:7px 10px;border-radius:8px;border:1px solid var(--line-hi);background:rgba(8,20,40,.75);color:var(--ink);font:inherit}
 .task{padding:6px 4px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
 .task .tt{flex:1;cursor:pointer}.task.done .tt,.task.cancelled .tt{color:var(--muted);text-decoration:line-through}
 .task.review .ti{color:#ffd166}.task.conflict .ti{color:#ff5c8a}.task.running .ti{color:var(--cyan)}
@@ -512,7 +511,7 @@ function dayLabel(ts) {
   return d.toLocaleDateString("uk", {weekday: "long", day: "numeric", month: "long"});
 }
 // Значок задачі на картці агента, якого дошка запустила на задачу
-const taskBadge = c => (S.tasks || []).filter(t => t.session_id === c.id && !['done', 'cancelled'].includes(t.state)).map(t => `<span class="badge">◐ #${t.id}</span>`).join("");
+const taskBadge = c => (S.composers?.[c.id] ? `<span class="badge">✎ створення задачі</span>` : "") + (S.tasks || []).filter(t => t.session_id === c.id && !['done', 'cancelled'].includes(t.state)).map(t => `<span class="badge">◐ #${t.id}</span>`).join("");
 function rowHtml(c) {
   const time = new Date(c.last_activity * 1000).toLocaleTimeString("uk", {hour: "2-digit", minute: "2-digit"});
   const tag = c.summary_mode === "excluded" ? "🔒" : c.related?.length ? "також: " + c.related.join(", ") : "";
@@ -644,7 +643,7 @@ function renderPanel() {
     <button class="tab ${S.tab === "term" ? "on" : ""}" data-tab="term">⌨ Термінал${c.term ? " ●" : ""}</button>
     <button data-act="new" data-project="${esc(c.project)}" title="Новий чат у проєкті «${esc(c.project)}»">＋</button>
     <button data-act="editor" ${c.fresh ? `data-path="${esc(c.cwd)}"` : `data-id="${esc(c.id)}"`} title="Відкрити теку проєкту у VS Code">&lt;/&gt; VS Code</button>
-    ${S.tab !== "term" ? "" : `<span class="ttl">${esc(c.project_icon || c.icon)} ${esc(c.name || c.project)}</span>
+    ${S.tab !== "term" ? "" : `<span class="ttl">${esc(c.project_icon || c.icon)} ${esc(S.composers?.[c.id] && window.Tasks ? Tasks.composeName(c.project) : c.name || c.project)}</span>
     <span class="fz"><button data-act="font" data-k="term" data-d="-1" title="Дрібніший шрифт">A−</button><button data-act="font" data-k="term" data-d="1" title="Більший шрифт">A+</button>
     <button data-t="full" title="На все вікно">⛶</button><button data-act="close">✕</button></span>`}`);
   if (!c && S.view === "projects") { setHtml("panel-actions", ""); return setHtml("panel-body", projectsHtml()); }
@@ -807,7 +806,7 @@ document.addEventListener("keydown", e => {
 function maybeReload() {
   if (S.stale && !S.fresh && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) && (!window.Term || Term.idle())) location.reload();
 }
-function apply(d) { S.stale = !!S.build && d.build !== S.build; S.build ??= d.build; maybeReload(); S.dictation = !!d.dictation; document.body.classList.toggle("no-mic", !S.dictation); document.body.classList.toggle("no-jump", d.jump === false); document.body.classList.toggle("no-editor", !d.editor); S.cards = d.cards; S.tasks = d.tasks || []; S.terminals = d.terminals; S.haiku = d.haiku; S.board = d.board || S.board; document.documentElement.classList.toggle("planet-mars", d.planet === "mars"); render();
+function apply(d) { S.stale = !!S.build && d.build !== S.build; S.build ??= d.build; maybeReload(); S.dictation = !!d.dictation; document.body.classList.toggle("no-mic", !S.dictation); document.body.classList.toggle("no-jump", d.jump === false); document.body.classList.toggle("no-editor", !d.editor); S.cards = d.cards; S.tasks = d.tasks || []; S.composers = d.composers || {}; S.terminals = d.terminals; S.haiku = d.haiku; S.board = d.board || S.board; document.documentElement.classList.toggle("planet-mars", d.planet === "mars"); render();
   // Лічильники панелі «Проєкти» оновлюємо разом із дошкою, але не посеред введення у формі.
   if (S.view === "projects" && !document.activeElement?.matches("input")) loadProjects(); }
 fetch("/api/board").then(r => r.json()).then(apply);

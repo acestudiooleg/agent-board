@@ -64,3 +64,10 @@ class TasksTest(unittest.TestCase):
         self.t.update(a["id"], state="done")
         self.assertEqual(len(self.t.list(max_age_days=14)), 1)
         self.assertEqual(self.t.list(max_age_days=14, now=a["updated"] + 15 * 86400), [])
+
+    def test_composers_survive_reopen(self):
+        self.t.add_composer("s1", "/p/shop", "shop")
+        self.t.close()
+        again = Tasks(self.path)
+        self.addCleanup(again.close)
+        self.assertEqual(again.composers(), {"s1": {"root": "/p/shop", "project": "shop"}})

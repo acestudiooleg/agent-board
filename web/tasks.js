@@ -54,7 +54,7 @@ window.Tasks = (() => {
     const head = `<h2 data-ttoggle="1" style="${narrow() ? "cursor:pointer" : ""}">${narrow() ? (fold ? "▸ " : "▾ ") : ""}Задачі${S.project ? " · " + esc(S.project) : ""}${fold && list.length ? ` (${list.length})` : ""}</h2>`;
     if (fold) return head;
     return `${head}
-      ${S.project ? `<div class="tadd"><input id="task-new" placeholder="＋ задача…  (Enter)" maxlength="300"></div>`
+      ${S.project ? `<div class="tadd"><button class="primary" data-tact="compose" title="Відкриє Claude: продиктуйте задачу, він її розпише й додасть у список">＋ Нова задача</button></div>`
                   : `<p class="raw">Виберіть проєкт угорі, щоб додати задачу.</p>`}
       ${groups.map(g => `${S.project ? "" : `<h3>${esc(g)}</h3>`}${rows(list.filter(t => t.project === g), S.cards)}`).join("") || `<p class="raw">Задач поки немає.</p>`}
       ${drafted >= 2 ? `<div class="trun"><button data-tact="confirm-all">Підтвердити всі (${drafted})</button></div>` : ""}
@@ -63,6 +63,7 @@ window.Tasks = (() => {
 
   async function act(a, el, S) {
     const id = +el.dataset.id;
+    if (a === "compose") return compose(S);
     if (a === "save") {
       const box = el.closest(".task");
       const r = await post("/api/tasks", {action: "edit", id, title: box.querySelector(".te-title").value, body: box.querySelector(".te-body").value});
@@ -136,18 +137,22 @@ window.Tasks = (() => {
     const k = ["te-comment", "te-title", "te-body"].find(c => e.target.classList.contains(c));
     if (box && k) (drafts[+box.dataset.task] ||= {})[k.slice(3)] = e.target.value;
   });
-  document.addEventListener("keydown", async e => {
-    if (e.key !== "Enter" || e.isComposing || e.target.id !== "task-new" || !e.target.value.trim() || busy) return;
+  // «＋ Нова задача»: Claude у корені проєкту в панелі з терміналом; диктуєте — він розписує й додає задачу сам.
+  async function compose(S) {
+    if (busy) return;
     busy = true;
-    const title = e.target.value;
-    e.target.value = "";  // очищаємо до запиту: подія з сервера перемальовує колонку раніше за відповідь
-    try {
-      const r = await post("/api/tasks", {action: "add", project: window.S.project, title});
-      const live = document.getElementById("task-new");
-      if (r.error) { if (live && !live.value) live.value = title; return toast(r.error); }
-      live?.focus();
-    } finally { busy = false; }
-  });
+    let r;
+    try { r = await post("/api/tasks/compose", {project: S.project}); } catch (e) { r = {error: "дошка не відповідає"}; }
+    finally { busy = false; }
+    if (r.full) window.showTerminals?.();
+    if (!r.id) return toast(r.error || "Не вдалося відкрити Claude");
+    const icon = (S.cards.find(c => c.project === r.project) || {}).project_icon || "✎";
+    S.fresh = {id: r.id, fresh: true, term: true, name: composeName(r.project), project: r.project, icon, cwd: r.root};
+    S.view = null; S.sel = r.id; S.tab = "term";
+    try { sessionStorage.setItem("agent-board-tab", "term"); } catch (e) {}
+    history.replaceState(null, "", "#" + r.id); render();
+  }
+  const composeName = project => "✎ Створення задачі · " + project;
   // Відмальовує колонку, не гублячи фокус, текст і виділення в полях (дошка оновлюється на кожну подію).
   function mount(S) {
     const root = document.getElementById("tasks"), el = document.activeElement;
@@ -164,5 +169,5 @@ window.Tasks = (() => {
     try { n.setSelectionRange(sel.a, sel.b); } catch (x) {}
   }
   try { matchMedia("(max-width:900px)").addEventListener("change", () => render()); } catch (e) {}
-  return {html, picked, mount};
+  return {html, picked, mount, composeName};
 })();

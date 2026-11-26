@@ -50,6 +50,28 @@ class RunnerTest(unittest.TestCase):
     def branches(self):
         return git(self.repo, "branch", "--list", "task/*", "--format=%(refname:short)").split()
 
+    def test_compose_starts_claude_and_remembers_session(self):
+        sid = self.runner.compose(str(self.repo), "shop")
+        run = self.terms.started[0]
+        self.assertEqual((run["sid"], run["cwd"], run["new"]), (sid, str(self.repo), True))
+        self.assertTrue(run["prompt"].startswith("Створення задачі"))
+        self.assertIn("agent-board task add", run["prompt"])
+        self.assertIn("shop", run["prompt"])
+        self.assertEqual(self.tasks.composers(), {sid: {"root": str(self.repo), "project": "shop"}})
+
+    def test_composer_adds_todo_task(self):
+        sid = self.runner.compose(str(self.repo), "shop")
+        code, data = self.runner.report({"action": "add", "session": sid, "title": "Фільтр за ціною", "text": "що зробити"})
+        self.assertEqual(code, 200)
+        t = self.tasks.get(data["id"])
+        self.assertEqual((t["state"], t["root"], t["project"], t["body"]), ("todo", str(self.repo), "shop", "що зробити"))
+
+    def test_only_composer_session_may_add(self):
+        self.runner.compose(str(self.repo), "shop")
+        for session in ("other", "", None, 5):
+            self.assertEqual(self.runner.report({"action": "add", "session": session, "title": "x"})[0], 409, session)
+        self.assertEqual(self.tasks.list(), [])
+
     def test_slug(self):
         self.assertEqual(slug("Фільтр за ціною!"), "filtr-za-tsinoiu")
         self.assertEqual(slug("!!!"), "task")

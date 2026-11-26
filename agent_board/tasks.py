@@ -25,6 +25,9 @@ class Tasks:
                 " title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, session_id TEXT, mode TEXT,"
                 " branch TEXT, worktree TEXT, base_branch TEXT, report TEXT, error TEXT,"
                 " created REAL NOT NULL, updated REAL NOT NULL)")
+            # розмови «＋ Нова задача»: Claude, що розписує надиктовану задачу й додає її в список
+            self._db.execute("CREATE TABLE IF NOT EXISTS composers(session_id TEXT PRIMARY KEY, root TEXT NOT NULL,"
+                             " project TEXT NOT NULL, created REAL NOT NULL)")
 
     def close(self) -> None:
         self._db.close()
@@ -73,6 +76,15 @@ class Tasks:
             if row["state"] not in ("draft", "todo", *FINISHED):
                 raise TaskError("задача в роботі: спершу скасуйте її")
             self._db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+
+    def add_composer(self, session_id: str, root: str, project: str) -> None:
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO composers VALUES (?, ?, ?, ?)", (session_id, root, project, time.time()))
+
+    def composers(self) -> dict[str, dict]:
+        with self._lock:
+            rows = self._db.execute("SELECT session_id, root, project FROM composers").fetchall()
+        return {sid: {"root": root, "project": project} for sid, root, project in rows}
 
     def list(self, max_age_days: float | None = None, now: float | None = None) -> list[dict]:
         with self._lock:
