@@ -67,6 +67,20 @@ class RunnerTest(unittest.TestCase):
         self.assertIn(f"agent-board task review {t['id']}", run["prompt"])
         self.assertFalse(run["prompt"].startswith("-"), "промпт не схожий на ключ claude")
 
+    def test_unexpected_error_is_reported_per_task(self):
+        a = self.tasks.add(str(self.repo), "shop", "Перша")
+        b = self.tasks.add(str(self.repo), "shop", "Друга")
+        real = self.runner._run_one
+        def flaky(tid):
+            if tid == a["id"]:
+                raise ValueError("несподівано")
+            return real(tid)
+        self.runner._run_one = flaky
+        with self.assertLogs("agent_board", "ERROR"):
+            result = self.runner.run([a["id"], b["id"]])
+        self.assertEqual(result, {"started": [b["id"]], "errors": {a["id"]: "несподівано"}})
+        self.assertEqual((self.tasks.get(a["id"])["state"], self.tasks.get(a["id"])["error"]), ("todo", "несподівано"))
+
     def test_limit_leaves_rest_todo(self):
         self.terms.free = 1
         ids = [self.tasks.add(str(self.repo), "shop", f"Задача {i}")["id"] for i in range(3)]
@@ -89,8 +103,9 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual((self.branches(), len(git(self.repo, "worktree", "list").splitlines())), ([], 1))
         t = self.tasks.add(str(self.repo), "shop", "Інша")
         self.terms.on_start = lambda sid: (_ for _ in ()).throw(RuntimeError("збій"))
-        with self.assertRaises(RuntimeError):
-            self.runner.run([t["id"]])
+        with self.assertLogs("agent_board", "ERROR"):
+            result = self.runner.run([t["id"]])
+        self.assertEqual(result["errors"], {t["id"]: "збій"})
         self.assertEqual((self.branches(), self.tasks.get(t["id"])["state"]), ([], "todo"), "і після непередбаченої помилки")
 
     def test_taken_branch_gets_suffix(self):

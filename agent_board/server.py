@@ -292,7 +292,10 @@ def make_handler(board: Board, cfg: Config, launcher=subprocess.Popen, terminato
             if card:
                 folder = editor.folder(card)
             else:
-                folder = next((f["path"] for f in board.folders() if f["path"] == body.get("path")), None)
+                path = body.get("path")
+                folder = next((f["path"] for f in board.folders() if f["path"] == path), None) or next(
+                    (t["worktree"] for t in board.tasks.list() if t["worktree"] == path and t["state"] in ("running", "review", "conflict")
+                     and Path(path).is_dir()), None)
             if not folder:
                 return self._json(404, {"error": "теки цього проєкту немає"})
             command = editor.command()

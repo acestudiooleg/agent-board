@@ -4,7 +4,7 @@ window.Tasks = (() => {
   const ORDER = ["review", "conflict", "running", "todo", "draft", "done", "cancelled"];
   const picked = new Set();
   const drafts = {};  // незбережені правки відкритих задач: id → {title, body, comment}
-  let open = null, armed = null, busy = false;  // armed: задача, видалення якої чекає другого кліку
+  let open = null, armed = null, returning = null, busy = false;  // armed: «delete:id» / «cancel:id» чекає другого кліку; returning: задача з полем коментаря
   const narrow = () => matchMedia("(max-width:900px)").matches;
   const stored = () => { try { return localStorage.getItem("tasksCollapsed"); } catch (e) { return null; } };
   const collapsed = () => narrow() && (stored() ?? "1") === "1";
@@ -22,14 +22,15 @@ window.Tasks = (() => {
 
   function detail(t, card) {
     const d = drafts[t.id] || {};
-    const del = (text) => btn("delete", armed === t.id ? "Точно видалити?" : text, armed === t.id ? "danger" : "");
+    const sure = (act, text, ask) => btn(act, armed === `${act}:${t.id}` ? ask : text, armed === `${act}:${t.id}` ? "danger" : "");
+    const del = text => sure("delete", text, "Точно видалити?"), cancel = () => sure("cancel", "Скасувати", "Точно скасувати?");
     const btn = (act, text, cls = "") => `<button class="${cls}" data-tact="${act}" data-id="${t.id}">${text}</button>`;
     const acts = {
       draft: btn("confirm", "Підтвердити", "primary") + del("✕"),
       todo: del("Видалити"),
-      running: (card ? btn("card", "Картка агента", "primary") : "") + btn("cancel", "Скасувати"),
-      review: btn("accept", "Прийняти", "primary") + btn("return", "Повернути з коментарем") + btn("editor", "VS Code") + btn("card", "Картка") + btn("cancel", "Скасувати"),
-      conflict: btn("fix", "Попросити агента виправити", "primary") + btn("card", "Картка") + btn("cancel", "Скасувати"),
+      running: (card ? btn("card", "Картка агента", "primary") : "") + cancel(),
+      review: btn("accept", "Прийняти", "primary") + btn("return", returning === t.id ? "Надіслати агенту" : "Повернути з коментарем") + btn("editor", "VS Code") + btn("card", "Картка") + cancel(),
+      conflict: btn("fix", "Попросити агента виправити", "primary") + btn("card", "Картка") + cancel(),
       done: "", cancelled: del("Видалити"),
     }[t.state];
     const editable = ["draft", "todo"].includes(t.state);
@@ -37,6 +38,7 @@ window.Tasks = (() => {
       ${editable ? `<input class="te-title" value="${esc(d.title ?? t.title)}" maxlength="300"><textarea class="te-body" rows="4" placeholder="Опис: що зробити, як перевірити">${esc(d.body ?? t.body)}</textarea>${btn("save", "Зберегти")}`
                  : (t.body ? `<div class="md">${md(t.body)}</div>` : "")}
       ${t.report ? `<h3>Звіт агента</h3><div class="md">${md(t.report)}</div>` : ""}
+      ${returning === t.id && t.state === "review" ? `<textarea class="te-comment te-body" rows="3" placeholder="Що виправити">${esc(d.comment ?? "")}</textarea>` : ""}
       ${t.error ? `<p class="warn">⚠️ ${esc(t.error)}</p>` : ""}
       ${t.branch ? `<div class="raw">${esc(t.branch)}</div>` : ""}
       <div class="tacts">${acts}</div></div>`;
@@ -74,7 +76,7 @@ window.Tasks = (() => {
       }
       return;
     }
-    if (a === "delete" && armed !== id) { armed = id; return render(); }
+    if ((a === "delete" || a === "cancel") && armed !== `${a}:${id}`) { armed = `${a}:${id}`; return render(); }
     if (a === "confirm" || a === "delete") {
       armed = null;
       const r = await post("/api/tasks", {action: a, id});
@@ -84,14 +86,42 @@ window.Tasks = (() => {
       const t = S.tasks.find(x => x.id === id);
       S.view = null; S.sel = t.session_id; S.tab = "term"; history.replaceState(null, "", "#" + t.session_id); return render();
     }
-    return window.TaskActions?.(a, id, el);  // запуск і перевірка — Task 9
+    armed = null;
+    if (a === "run") {
+      const ids = [...picked].filter(x => S.tasks.some(t => t.id === x && t.state === "todo"));
+      const r = await post("/api/tasks/run", {ids, mode: el.dataset.mode});
+      if (r.error) return toast(r.error);
+      r.started.forEach(x => picked.delete(x));
+      const failed = Object.entries(r.errors || {});
+      toast(`Запущено: ${r.started.length}` + (failed.length ? ` · не запущено ${failed.length}: ${failed[0][1]}` : ""));
+      if (failed.some(([, e]) => e.includes("терміналів"))) window.showTerminals?.();
+      return render();
+    }
+    if (a === "return") {
+      if (returning !== id) {
+        returning = id; render();
+        return document.querySelector(`.task[data-task="${id}"] .te-comment`)?.focus();
+      }
+      const r = await post("/api/tasks/return", {id, text: drafts[id]?.comment || ""});
+      if (!r.error) { returning = null; delete drafts[id]; }
+      return toast(r.error || "Повернуто агенту");
+    }
+    if (a === "editor") {
+      const t = S.tasks.find(x => x.id === id);
+      const r = await post("/api/editor", {path: t.worktree || t.root});
+      return toast(r.ok ? "Відкриваю у VS Code" : r.error || "Не вдалося");
+    }
+    const labels = {accept: "Прийнято", fix: "Агента попрошено виправити", cancel: "Скасовано"};
+    const r = await post("/api/tasks/" + a, {id});
+    toast(r.error || (r.result === "conflict" ? "⚠ Конфлікт злиття: попросіть агента виправити" : labels[a]));
+    render();
   }
 
   document.addEventListener("click", e => {
     if (e.target.closest("#tasks")) {
       const hd = e.target.closest("[data-ttoggle]");
       if (hd && narrow()) { try { localStorage.setItem("tasksCollapsed", collapsed() ? "0" : "1"); } catch (x) {} return render(); }
-      const keep = e.target.closest('[data-tact="delete"]');
+      const keep = e.target.closest('[data-tact="delete"],[data-tact="cancel"]');
       if (armed !== null && !keep) { armed = null; render(); }
     }
     const pick = e.target.closest("[data-pick]");
@@ -103,7 +133,7 @@ window.Tasks = (() => {
   });
   document.addEventListener("input", e => {
     const box = e.target.closest?.(".task");
-    const k = ["te-title", "te-body", "te-comment"].find(c => e.target.classList.contains(c));
+    const k = ["te-comment", "te-title", "te-body"].find(c => e.target.classList.contains(c));
     if (box && k) (drafts[+box.dataset.task] ||= {})[k.slice(3)] = e.target.value;
   });
   document.addEventListener("keydown", async e => {

@@ -5,6 +5,7 @@ import json
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from http.server import ThreadingHTTPServer
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -19,6 +20,7 @@ from tests.helpers import assistant, human, write_lines
 
 class TaskApiTest(unittest.TestCase):
     def setUp(self):
+        self.launched = []
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -29,7 +31,7 @@ class TaskApiTest(unittest.TestCase):
         self.board = Board(cfg, Store(cfg.db_path))
         self.addCleanup(self.board.close)
         self.board.scan()
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.board, cfg, launcher=lambda *a, **k: None))
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.board, cfg, launcher=lambda argv, **k: self.launched.append(argv)))
         httpd.daemon_threads = True
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
@@ -152,3 +154,14 @@ class TaskApiTest(unittest.TestCase):
         with mock.patch("agent_board.task_cli.main", return_value=0) as m:
             self.assertEqual(cli.main(["task", "review", "1", "x"]), 0)
         m.assert_called_once_with(["review", "1", "x"])
+
+    def test_editor_opens_worktree_of_active_task(self):
+        wt = self.root / "wt"
+        wt.mkdir()
+        t = self.board.tasks.add(str(self.project), "shop", "a")
+        self.board.tasks.update(t["id"], state="review", worktree=str(wt))
+        with mock.patch("agent_board.editor.command", return_value="code"):
+            self.assertEqual(self.post("/api/editor", {"path": str(wt)})[0], 200)
+            self.assertEqual(self.launched[-1], ["code", str(wt)])
+            self.board.tasks.update(t["id"], state="done")
+            self.assertEqual(self.post("/api/editor", {"path": str(wt)})[0], 404)

@@ -498,7 +498,7 @@ function cardHtml(c) {
   const old = c.old_tab_live ? `<div class="raw">🗂 стара вкладка цієї розмови ще відкрита</div>` : "";
   const a = ask(c);
   return `<div class="card ${c.state} ${S.sel === c.id ? "sel" : ""}" data-id="${esc(c.id)}">
-    <div class="top"><span class="name">${esc(c.project_icon || c.icon)} ${esc(c.name || c.project)}${c.term ? `<span class="tmark" title="Відкрита в терміналі дошки">⌨</span>` : ""}</span><span class="age">${age(c.last_activity)}</span></div>
+    <div class="top"><span class="name">${esc(c.project_icon || c.icon)} ${esc(c.name || c.project)}${taskBadge(c)}${c.term ? `<span class="tmark" title="Відкрита в терміналі дошки">⌨</span>` : ""}</span><span class="age">${age(c.last_activity)}</span></div>
     <div class="proj">${esc(c.family)} · ${esc(c.project)}${c.worktree ? " / " + esc(c.worktree) : ""}${rel}</div>
     <div class="title">${esc(cut(headline(c), 120))}</div>
     ${a ? `<div class="ask">${esc(a)}</div>` : ""}${warn}${old}${note(c)}</div>`;
@@ -511,12 +511,14 @@ function dayLabel(ts) {
   if (diff === 1) return "Вчора";
   return d.toLocaleDateString("uk", {weekday: "long", day: "numeric", month: "long"});
 }
+// Значок задачі на картці агента, якого дошка запустила на задачу
+const taskBadge = c => (S.tasks || []).filter(t => t.session_id === c.id && !['done', 'cancelled'].includes(t.state)).map(t => `<span class="badge">◐ #${t.id}</span>`).join("");
 function rowHtml(c) {
   const time = new Date(c.last_activity * 1000).toLocaleTimeString("uk", {hour: "2-digit", minute: "2-digit"});
   const tag = c.summary_mode === "excluded" ? "🔒" : c.related?.length ? "також: " + c.related.join(", ") : "";
   return `<div class="row card ${c.state} ${S.sel === c.id ? "sel" : ""}" data-id="${esc(c.id)}">
     <span class="time">${time}</span>
-    <span class="rp">${esc(c.project_icon || c.icon)} ${esc(c.project)}${c.worktree ? " / " + esc(c.worktree) : ""}</span>
+    <span class="rp">${esc(c.project_icon || c.icon)} ${esc(c.project)}${c.worktree ? " / " + esc(c.worktree) : ""}</span>${taskBadge(c)}
     <span class="rt">${esc(cut(headline(c), 140))}</span>
     <span class="rn">${esc(tag)}</span></div>`;
 }

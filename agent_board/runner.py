@@ -1,5 +1,6 @@
 """Агенти для задач: worktree, стартовий промпт, запуск у терміналі дошки; звіт агента (`agent-board task`);
 прийняти зі злиттям / повернути з коментарем / виправити конфлікт / скасувати."""
+import logging
 import re
 import threading
 import uuid
@@ -9,6 +10,7 @@ from . import worktrees as wt
 from .tasks import MAX_BODY, TaskError, Tasks
 from .terminal import TerminalError
 
+log = logging.getLogger("agent_board")
 BUSY = ("running", "review", "conflict")  # задача тримає теку без git
 
 TRANSLIT = dict(zip("абвгґдеєжзиіїйклмнопрстуфхцчшщьюяыэё",
@@ -100,11 +102,17 @@ class Runner:
                     self._run_one(tid)
                 started.append(tid)
             except (TaskError, wt.GitError, TerminalError) as exc:
-                errors[tid] = str(exc)
-                task = self.tasks.get(tid)
-                if task and task["state"] == "todo":
-                    self.tasks.update(tid, error=str(exc))
+                self._failed(tid, errors, str(exc))
+            except Exception as exc:  # одна несподівана помилка не має ламати відповідь для решти задач
+                log.exception("задача %s: несподівана помилка запуску", tid)
+                self._failed(tid, errors, str(exc) or exc.__class__.__name__)
         return {"started": started, "errors": errors}
+
+    def _failed(self, tid: int, errors: dict, text: str) -> None:
+        errors[tid] = text
+        task = self.tasks.get(tid)
+        if task and task["state"] == "todo":
+            self.tasks.update(tid, error=text)
 
     def _free_name(self, root: str, tid: int, title: str) -> tuple[str, str]:
         """Гілка й тека worktree, яких ще немає: скасування лишає гілку, тож повтор бере -2, -3…"""
