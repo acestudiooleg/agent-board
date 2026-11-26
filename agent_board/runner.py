@@ -1,4 +1,4 @@
-"""Агенти для задач: worktree, стартовий промпт, запуск у терміналі дошки."""
+"""Агенти для задач: worktree, стартовий промпт, запуск у терміналі дошки; звіт агента (`agent-board task`)."""
 import re
 import threading
 import uuid
@@ -28,8 +28,9 @@ def agent_prompt(task: dict, git: bool) -> str:
 
 
 class Runner:
-    def __init__(self, tasks: Tasks, terminals, worktrees_dir: Path):
-        self.tasks, self.terminals, self.dir = tasks, terminals, Path(worktrees_dir)
+    def __init__(self, tasks: Tasks, terminals, worktrees_dir: Path, project_for=lambda root: None):
+        """project_for(root) — назва проєкту дошки, корінь якого саме root (Board.project_at), інакше None."""
+        self.tasks, self.terminals, self.dir, self.project_for = tasks, terminals, Path(worktrees_dir), project_for
         self._lock = threading.Lock()  # дві вкладки не запустять ту саму задачу двічі
 
     def post(self, action: str, body: dict, board) -> tuple[int, dict]:
@@ -41,7 +42,39 @@ class Runner:
             board.scan()
             board.bump()
             return 200, result
+        if action == "report":
+            code, data = self.report(body)
+            if code == 200:
+                board.bump()
+            return code, data
         return 404, {"error": "not found"}
+
+    def report(self, body: dict) -> tuple[int, dict]:
+        """Від `agent-board task`: review / note для задачі в роботі, draft — нова чернетка в корені проєкту дошки."""
+        action, text = body.get("action"), body.get("text") or ""
+        if not isinstance(text, str) or len(text) > 20000:
+            return 400, {"error": "bad text"}
+        try:
+            if action == "draft":
+                root, title = body.get("root"), body.get("title")
+                if not isinstance(root, str) or not isinstance(title, str):
+                    return 400, {"error": "bad request"}
+                project = next((t["project"] for t in self.tasks.list() if t["root"] == root), None) or self.project_for(root)
+                if not project:
+                    return 409, {"error": "ця тека не проєкт дошки — запустіть команду в корені проєкту"}
+                return 200, {"ok": True, "id": self.tasks.add(root, project, title, text, state="draft")["id"]}
+            task = self.tasks.get(body["id"]) if type(body.get("id")) is int else None
+            if not task or task["state"] != "running":
+                return 409, {"error": "задача не в роботі"}
+            if action == "review":
+                self.tasks.update(task["id"], state="review", report=text)
+            elif action == "note":
+                self.tasks.update(task["id"], report=text)
+            else:
+                return 400, {"error": "bad action"}
+        except TaskError as exc:
+            return 400, {"error": str(exc)}
+        return 200, {"ok": True}
 
     def run(self, ids: list[int]) -> dict:
         started, errors = [], {}

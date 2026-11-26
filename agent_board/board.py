@@ -1,5 +1,6 @@
 import glob
 import logging
+import os
 import threading
 import time
 from pathlib import Path
@@ -298,6 +299,14 @@ class Board:
         if not roots:
             return None
         return {"path": max(roots, key=lambda c: c["last_activity"])["project_root"], "project": name}
+
+    def project_at(self, path) -> str | None:
+        """Назва проєкту, корінь якого саме ця тека (ваш проєкт або корінь картки); тека всередині чи worktree — None."""
+        if not isinstance(path, str) or not path.startswith("/"):
+            return None
+        same = lambda p: bool(p) and (p == path or os.path.realpath(p) == os.path.realpath(path))
+        found = next((n for p, n in self.store.projects() if same(p)), None)
+        return found or next((c["project"] for c in self.snapshot()[1] if same(c["project_root"])), None)
 
     # ---------- API для сервера ----------
     def snapshot(self) -> tuple[int, list[dict]]:

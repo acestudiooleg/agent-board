@@ -1,4 +1,5 @@
-"""agent-board start | stop | restart | status | open | autostart  [config.toml]"""
+"""agent-board start | stop | restart | status | open | autostart  [config.toml]
+       agent-board task review|note|add …  (для агентів у терміналах дошки)"""
 import json
 import os
 import plistlib
@@ -143,6 +144,10 @@ def status(cfg_path: Path, cfg: Config) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "task":  # для агентів у терміналах дошки
+        from . import task_cli
+        return task_cli.main(argv[1:])
+    os.environ.pop("AGENT_BOARD_CWD", None)  # від ./agent-board; дошці й її терміналам не потрібна
     commands = {"start": start, "stop": stop, "open": open_board, "autostart": autostart, "status": status,
                 "restart": lambda p, c: stop(p, c) or start(p, c)}
     if not argv or argv[0] not in commands or len(argv) > 2:

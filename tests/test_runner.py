@@ -127,3 +127,28 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(self.runner.post("run", {"ids": [t["id"]]}, B()), (200, {"started": [t["id"]], "errors": {}}))
         self.assertEqual((B.scans, B.bumps), (1, 1))
         self.assertEqual(self.runner.post("nope", {}, B())[0], 404)
+
+    def test_report_review_draft_note(self):
+        t = self.tasks.add(str(self.repo), "shop", "Задача")
+        self.runner.run([t["id"]])
+        self.assertEqual(self.runner.report({"id": t["id"], "action": "note", "text": "половина"}), (200, {"ok": True}))
+        self.assertEqual((self.tasks.get(t["id"])["state"], self.tasks.get(t["id"])["report"]), ("running", "половина"))
+        self.assertEqual(self.runner.report({"id": t["id"], "action": "review", "text": "готово, тести OK"}), (200, {"ok": True}))
+        self.assertEqual((self.tasks.get(t["id"])["state"], self.tasks.get(t["id"])["report"]), ("review", "готово, тести OK"))
+        self.assertEqual(self.runner.report({"id": t["id"], "action": "review", "text": "ще раз"})[0], 409, "уже не в роботі")
+        self.assertEqual(self.runner.report({"id": 999, "action": "review", "text": "x"})[0], 409)
+        self.assertEqual(self.runner.report({"id": t["id"], "action": "review", "text": 5})[0], 400)
+        status, d = self.runner.report({"action": "draft", "root": str(self.repo), "title": "Нова", "text": "опис"})
+        self.assertEqual((status, self.tasks.get(d["id"])["state"], self.tasks.get(d["id"])["project"]), (200, "draft", "shop"))
+        self.assertEqual(self.runner.report({"action": "draft", "root": "/elsewhere", "title": "x"})[0], 409)
+        self.assertEqual(self.runner.report({"action": "draft", "root": str(self.repo)})[0], 400, "без назви")
+        self.assertEqual(self.runner.report({"action": "nope", "id": d["id"]})[0], 409)
+
+    def test_draft_root_resolved_by_board(self):
+        other = self.tmp / "blog"
+        other.mkdir()
+        runner = Runner(self.tasks, self.terms, self.tmp / "worktrees",
+                        project_for=lambda root: "blog" if root == str(other) else None)
+        status, d = runner.report({"action": "draft", "root": str(other), "title": "Пост"})
+        self.assertEqual((status, self.tasks.get(d["id"])["project"]), (200, "blog"))
+        self.assertEqual(runner.report({"action": "draft", "root": str(other / "sub"), "title": "x"})[0], 409, "лише корінь проєкту")

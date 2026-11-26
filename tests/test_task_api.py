@@ -1,10 +1,14 @@
 import http.client
+import io
+import os
 import json
 import tempfile
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from agent_board.board import Board
 from agent_board.config import Config
@@ -100,3 +104,46 @@ class TaskApiTest(unittest.TestCase):
         self.assertGreater(self.board.snapshot()[0], version)
         self.assertEqual(self.post("/api/tasks/run", {"ids": "1"})[0], 400)
         self.assertEqual(self.post("/api/tasks/run", {"ids": [t["id"]]}, origin=False)[0], 403)
+
+    def test_project_at(self):
+        self.assertEqual(self.board.project_at(str(self.project)), "shop", "корінь картки")
+        self.assertIsNone(self.board.project_at(str(self.project / "src")))
+        self.assertIsNone(self.board.project_at(None))
+        mine = self.root / "work/site"
+        mine.mkdir(parents=True)
+        self.board.save_project(str(mine), "site")
+        self.assertEqual(self.board.project_at(str(mine)), "site", "ваш проєкт із «Проєктів»")
+
+    def test_cli_reports_to_board(self):
+        from agent_board import task_cli
+        from agent_board.runner import Runner
+        t = self.board.tasks.add(str(self.project), "shop", "Задача")
+        self.board.tasks.update(t["id"], state="running")
+        self.board.runner = Runner(self.board.tasks, None, self.root / "wt", project_for=self.board.project_at)
+        with mock.patch.dict(os.environ, {"AGENT_BOARD_PORT": str(self.port)}), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(task_cli.main(["note", str(t["id"]), "half"]), 0)
+            self.assertEqual(task_cli.main(["review", str(t["id"]), "зроблено,", "тести OK"]), 0)
+            self.assertEqual(task_cli.main(["review", "abc", "x"]), 2)
+            self.assertEqual(task_cli.main(["review", str(t["id"]), "ще"]), 1, "уже не в роботі")
+            with mock.patch("os.getcwd", return_value=str(self.project)):
+                self.assertEqual(task_cli.main(["add", "--draft", "Нова", "опис"]), 0)
+            with mock.patch("os.getcwd", return_value=str(self.root / "wt/shop/1-x")):
+                self.assertEqual(task_cli.main(["add", "--draft", "Нова"]), 1, "worktree — не проєкт дошки")
+            with mock.patch.dict(os.environ, {"AGENT_BOARD_CWD": str(self.project)}), mock.patch("os.getcwd", return_value="/"):
+                self.assertEqual(task_cli.main(["add", "--draft", "Ще"]), 0, "тека, з якої запустили ./agent-board (він робить cd)")
+        self.assertEqual(self.board.tasks.get(t["id"])["report"], "зроблено, тести OK")
+        self.assertEqual([(x["title"], x["state"], x["body"]) for x in self.board.tasks.list()][1:], [("Нова", "draft", "опис"), ("Ще", "draft", "")])
+        with mock.patch.dict(os.environ, {}, clear=True), redirect_stderr(io.StringIO()):
+            self.assertEqual(task_cli.main(["review", str(t["id"]), "x"]), 1)  # не з терміналу дошки
+
+    def test_cli_board_down(self):
+        from agent_board import task_cli
+        with mock.patch.dict(os.environ, {"AGENT_BOARD_PORT": "1"}), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(task_cli.main(["review", "1", "x"]), 1)
+        self.assertIn("дошка не відповідає", err.getvalue())
+
+    def test_agent_board_task_subcommand(self):
+        from agent_board import cli
+        with mock.patch("agent_board.task_cli.main", return_value=0) as m:
+            self.assertEqual(cli.main(["task", "review", "1", "x"]), 0)
+        m.assert_called_once_with(["review", "1", "x"])
