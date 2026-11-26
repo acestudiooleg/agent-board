@@ -87,3 +87,16 @@ class TaskApiTest(unittest.TestCase):
         other.mkdir()
         self.board.save_project(str(other), "shop")
         self.assertEqual(self.board.project_root("shop")["path"], str(other))
+
+    def test_run_through_api(self):
+        from agent_board.runner import Runner
+        from tests.test_runner import FakeTerminals
+        t = self.post("/api/tasks", {"action": "add", "project": "shop", "title": "a"})[1]
+        self.assertEqual(self.post("/api/tasks/run", {"ids": [t["id"]]})[0], 404, "без термінала дошки запуску немає")
+        self.board.runner = Runner(self.board.tasks, FakeTerminals(), self.root / "wt")
+        version = self.board.snapshot()[0]
+        self.assertEqual(self.post("/api/tasks/run", {"ids": [t["id"]]}), (200, {"started": [t["id"]], "errors": {}}))
+        self.assertEqual(self.board.tasks.get(t["id"])["state"], "running")
+        self.assertGreater(self.board.snapshot()[0], version)
+        self.assertEqual(self.post("/api/tasks/run", {"ids": "1"})[0], 400)
+        self.assertEqual(self.post("/api/tasks/run", {"ids": [t["id"]]}, origin=False)[0], 403)

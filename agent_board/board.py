@@ -45,6 +45,7 @@ class Board:
         self.tasks = Tasks(cfg.db_path)
         self.term = None       # TermService, якщо сервер його створив
         self.term_info = None  # TermService: стан термінала картки
+        self.runner = None     # Runner (запуск агентів на задачі), якщо є термінали дошки
         self.summarizer = None
         if cfg.summary_enabled:
             self.summarizer = Summarizer(

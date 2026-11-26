@@ -15,6 +15,7 @@ from .config import Config, load_config
 from .dictation import MAX_PCM, Dictation
 from .jump import TERMINATOR_CONFIG, clean_env, open_in_terminator
 from .store import Store
+from .runner import Runner
 from .term_api import TermService
 from .tasks import TaskError
 from .terminal import Terminals, board_settings
@@ -235,6 +236,8 @@ def make_handler(board: Board, cfg: Config, launcher=subprocess.Popen, terminato
                 return self._json(*term.post(path, body))
             if path == "/api/title":
                 return self._json(200, {"title": board.take_title(sid) if isinstance(sid, str) else None})
+            if path.startswith("/api/tasks/") and board.runner:
+                return self._json(*board.runner.post(path.removeprefix("/api/tasks/"), body, board))
             if path == "/api/tasks":
                 return self._tasks(body)
             if path == "/api/open":
@@ -353,6 +356,7 @@ def build(cfg: Config) -> tuple[Board, ThreadingHTTPServer]:
                                         env={"AGENT_BOARD_PORT": str(cfg.port)}, path_prefix=str(ROOT)),
                        Dictation(cfg.dictation_model, cfg.dictation_threads, cfg.dictation_languages), close_after=cfg.close_archived_after)
     board.term = term
+    board.runner = Runner(board.tasks, term.terminals, cfg.db_path.parent / "worktrees" / cfg.db_path.stem)
     check = threading.Thread(target=term.dictation.check, daemon=True)
     check.start()  # паралельно зі сканом
     board.scan()  # перший скан до старту HTTP, щоб сторінка одразу показала картки

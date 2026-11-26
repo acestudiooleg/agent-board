@@ -1,6 +1,7 @@
 """git для задач: worktree на задачу, злиття в основну гілку, прибирання. Лише git з явним cwd, без оболонки."""
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -47,11 +48,30 @@ def dirty(path: str, untracked: bool = False) -> bool:
     return bool(_git(path, "status", "--porcelain", "-uall" if untracked else "--untracked-files=no").stdout.strip())
 
 
+def branch_exists(root: str, branch: str) -> bool:
+    return _git(root, "rev-parse", "-q", "--verify", f"refs/heads/{branch}", check=False).returncode == 0
+
+
 def create(root: str, branch: str, path: str, base: str) -> None:
+    """Нова гілка й worktree. Якщо git упав посередині (гілку вже створено, checkout чи хук — ні), прибираємо своє,
+    щоб повтор не впав на «гілка вже є». Наявну гілку не чіпаємо."""
     _branch_ok(branch)
     _branch_ok(base)
+    if branch_exists(root, branch):
+        raise GitError(f"гілка {branch} уже є")
+    existed = Path(path).exists()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    _git(root, "worktree", "add", "-b", branch, "--", path, base)
+    try:
+        _git(root, "worktree", "add", "-b", branch, "--", path, base)
+    except GitError:
+        if not existed and Path(path).exists():
+            _git(root, "worktree", "remove", "--force", "--", path, check=False)
+            if Path(path).exists():
+                shutil.rmtree(path, ignore_errors=True)
+        _git(root, "worktree", "prune", check=False)
+        if branch_exists(root, branch):
+            _git(root, "branch", "-D", branch, check=False)
+        raise
 
 
 def merge(root: str, branch: str, base: str) -> str:

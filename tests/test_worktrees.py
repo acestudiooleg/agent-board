@@ -132,3 +132,26 @@ class WorktreesTest(unittest.TestCase):
             wt.merge(str(self.repo), "HEAD", "main")
         with self.assertRaises(wt.GitError):
             wt.create(str(self.repo), "HEAD", str(self.path), "main")
+
+    def test_branch_exists(self):
+        self.assertTrue(wt.branch_exists(str(self.repo), "main"))
+        self.assertFalse(wt.branch_exists(str(self.repo), "task/1-x"))
+
+    def test_failed_create_leaves_nothing(self):
+        hook = self.repo / ".git/hooks/post-checkout"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        with self.assertRaises(wt.GitError):
+            wt.create(str(self.repo), "task/1-x", str(self.path), "main")
+        self.assertFalse(self.path.exists(), "теку worktree прибрано")
+        self.assertFalse(wt.branch_exists(str(self.repo), "task/1-x"), "гілку прибрано")
+        self.assertEqual(len(git(self.repo, "worktree", "list").splitlines()), 1)
+        hook.unlink()
+        wt.create(str(self.repo), "task/1-x", str(self.path), "main")  # повтор не падає на «гілка вже є»
+        self.assertTrue(self.path.is_dir())
+
+    def test_create_keeps_existing_branch(self):
+        git(self.repo, "branch", "task/1-x")
+        with self.assertRaises(wt.GitError):
+            wt.create(str(self.repo), "task/1-x", str(self.path), "main")
+        self.assertTrue(wt.branch_exists(str(self.repo), "task/1-x"), "чужу гілку не чіпаємо")
