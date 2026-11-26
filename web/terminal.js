@@ -40,7 +40,7 @@ window.Term = (() => {
     new ResizeObserver(() => { clearTimeout(resizeTimer); resizeTimer = setTimeout(doFit, 80); }).observe($("term-screen"));
   }
   const bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-  const fontSize = () => Math.round(14 * font.term / 100);
+  const fontSize = () => Math.round((PHONE.matches ? 12 : 14) * font.term / 100);  // на телефоні — трохи дрібніший
   function doFit() {
     if (!term || !$("term-screen").offsetWidth) return;
     const d = fit.proposeDimensions();
@@ -92,7 +92,8 @@ window.Term = (() => {
     es.onmessage = e => { retry = 0; term.write(bytes(e.data)); };
     es.addEventListener("end", () => { if (es !== mine) return; es.close(); es = null; key = null; ended = true; draw(); });
     es.onerror = () => { if (es !== mine) return; es.close(); es = null; key = null; again(); };
-    draw(); doFit(); term.focus();
+    draw(); doFit();
+    if (!PHONE.matches) term.focus();  // на телефоні фокус відкрив би клавіатуру на пів екрана
   }
   function again() {
     const id = card?.id;
@@ -159,7 +160,7 @@ window.Term = (() => {
       return draw();
     }
     if (t === "stop") { ask = {kind: "stop", text: "Завершити Claude в цій картці? Розмова збережеться, її можна буде продовжити."}; return draw(); }
-    if (t === "no") { ask = null; draw(); if (key) term.focus(); return; }
+    if (t === "no") { ask = null; draw(); if (key && !PHONE.matches) term.focus(); return; }
     if (t === "yes") {
       const a = ask;
       if (a.kind === "take") return take(a.risky);
@@ -258,10 +259,19 @@ window.Term = (() => {
   });
   document.addEventListener("themechange", () => { if (term) { term.options.theme = Themes.term(); term.options.minimumContrastRatio = Themes.termContrast(); } });
   if (MAC) $("term-mic").title = "Ctrl+Shift+Пробіл — почати й закінчити";  // Ctrl+Пробіл на Mac перемикає мову вводу
-  document.addEventListener("fontchange", () => { grow(); if (term) { term.options.fontSize = fontSize(); doFit(); } });
+  const refont = () => { grow(); if (term) { term.options.fontSize = fontSize(); doFit(); } };
+  document.addEventListener("fontchange", refont);
+  try { PHONE.addEventListener("change", refont); } catch (e) {}
+  // Клавіша з ряду кнопок телефона (Esc, Tab, стрілки…): та сама черга, що й набране в терміналі.
+  function press(seq) {
+    if (!key) return toast("Спершу відкрийте термінал");
+    if (term.modes.applicationCursorKeysMode) seq = seq.replace(/^\x1b\[([ABCD])$/, "\x1bO$1");
+    term.scrollToBottom();
+    send(seq);
+  }
   window.addEventListener("pagehide", detach);
   // Чи можна оновити сторінку, нічого не загубивши: немає запису й ненадісланого тексту.
   const idle = () => !rec && !recBusy && !opening && !ask && !$("term-text").value && !Object.values(drafts).some(Boolean);
-  return {show, idle};
+  return {show, idle, press};
 })();
 render();
