@@ -362,16 +362,19 @@ body.term-full.tab-term.panel-open main{margin-right:0}
 #term-mic.rec{background:rgba(255,70,110,.35);border-color:#ff5c8a;color:#fff}
 body.no-jump [data-act=jump],body.no-editor [data-act=editor]{display:none}
 body.no-mic #term-mic,body.no-mic #term-lang{display:none}
+/* Телефон (mobile.css): кнопки заголовка — у меню ☰; на комп'ютері обгортка не впливає на розкладку */
+#hdr-tools{display:contents}#m-menu,#m-find{display:none}
 #term-stop{display:none;margin-left:auto}
 #term.on #term-stop{display:inline-block}
 </style>
 <link rel="stylesheet" href="/themes.css">
+<link rel="stylesheet" href="/mobile.css">
 <script src="/themes.js"></script>
 </head>
 <body>
 <canvas id="stars" aria-hidden="true"></canvas><div class="planet" aria-hidden="true"></div><div class="moon" aria-hidden="true"></div><div class="planet2" aria-hidden="true"></div><div class="planet3" aria-hidden="true"></div>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-<header><h1><img id="board-icon" src="/icon" alt="" onerror="this.replaceWith(document.createTextNode('👥'))"><span id="board">Команда</span></h1><span id="stats"></span><button id="terms-btn" class="chip" hidden title="Термінали, відкриті в дошці: показати лише ці картки (і з архіву)"></button><button class="primary" data-act="new" style="margin-left:auto" title="Почати нову розмову з Claude в теці проєкту">＋ Новий чат</button><button class="primary" data-tact="compose" title="Нова задача: продиктуйте її Claude — він розпише й додасть у список задач проєкту (вибраного вгорі або відкритої картки)">✎ Нова задача</button><button id="projects-btn" title="Ваші проєкти: назва й тека">🗂 Проєкти</button><span class="fz"><button data-act="font" data-k="board" data-d="-1" title="Дрібніший шрифт">A−</button><button data-act="font" data-k="board" data-d="1" title="Більший шрифт">A+</button></span><select id="theme" title="Тема дошки й термінала"></select><label><input type="checkbox" id="archive"> показати архів</label></header>
+<header><h1><img id="board-icon" src="/icon" alt="" onerror="this.replaceWith(document.createTextNode('👥'))"><span id="board">Команда</span></h1><span id="stats"></span><div id="hdr-tools"><button id="terms-btn" class="chip" hidden title="Термінали, відкриті в дошці: показати лише ці картки (і з архіву)"></button><button class="primary" data-act="new" style="margin-left:auto" title="Почати нову розмову з Claude в теці проєкту">＋ Новий чат</button><button class="primary" data-tact="compose" title="Нова задача: продиктуйте її Claude — він розпише й додасть у список задач проєкту (вибраного вгорі або відкритої картки)">✎ Нова задача</button><button id="projects-btn" title="Ваші проєкти: назва й тека">🗂 Проєкти</button><span class="fz"><button data-act="font" data-k="board" data-d="-1" title="Дрібніший шрифт">A−</button><button data-act="font" data-k="board" data-d="1" title="Більший шрифт">A+</button></span><select id="theme" title="Тема дошки й термінала"></select><label><input type="checkbox" id="archive"> показати архів</label></div><button id="m-find" aria-label="Пошук" title="Пошук">🔍</button><button id="m-menu" aria-label="Меню" title="Меню">☰</button></header>
 <div id="filters"><input id="q" type="search" placeholder="Пошук карток…  ( / )" autocomplete="off"><div id="chips"></div></div>
 <main><aside id="tasks"></aside><div id="room"></div></main><aside id="panel"><div id="panel-actions"></div><div id="panel-tabs"></div><div id="panel-body"></div>
 <div id="term"><div id="term-view"><div id="term-screen"></div><div id="term-empty"></div></div>
@@ -382,6 +385,8 @@ body.no-mic #term-mic,body.no-mic #term-lang{display:none}
 <div id="toast"></div>
 <script>
 function sessionTab() { try { return sessionStorage.getItem("agent-board-tab") || "report"; } catch (e) { return "report"; } }
+// Телефон: вузький екран або телефон, повернутий горизонтально (ті самі умови — у mobile.css).
+const PHONE = matchMedia("(max-width:700px), (pointer:coarse) and (max-height:500px) and (orientation:landscape)");
 const S = {tab: sessionTab(), build: null, cards: [], project: null, q: "", view: location.hash === "#projects" ? "projects" : null, projects: null, pjEdit: null,
   sel: location.hash === "#projects" ? null : decodeURIComponent(location.hash.slice(1)) || null, haiku: {}, html: {}, board: "Команда"};
 window.S = S;  // для tasks.js
@@ -575,6 +580,7 @@ function render() {
   }).join("") || `<p class="raw">Тут поки порожньо.</p>`);
   if (window.Tasks) Tasks.mount(S);
   renderPanel();
+  if (window.Mobile) Mobile.render(S);
 }
 const ICONS = ["🩻","🧠","🏥","📄","📊","🧪","🛠","⚙️","🚀","🛒","🌐","📱","🤖","🎬","📚","🎨","🏠","💡","🔒","🧾","📦","🗂","⭐","🔥"];
 function projectsHtml() {
@@ -906,6 +912,6 @@ Themes.fill(document.getElementById("theme"));
 
 
 </script>
-<script src="/vendor/xterm.js"></script><script src="/vendor/addon-fit.js"></script><script src="/vendor/addon-web-links.js"></script><script src="/terminal.js"></script><script src="/tasks.js"></script>
+<script src="/vendor/xterm.js"></script><script src="/vendor/addon-fit.js"></script><script src="/vendor/addon-web-links.js"></script><script src="/terminal.js"></script><script src="/tasks.js"></script><script src="/mobile.js"></script>
 </body>
 </html>

@@ -58,6 +58,18 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(data["planet"], "ringed")
         self.assertRegex(data["build"], r"^[0-9a-f]{12}$")
 
+    def test_mobile_files_are_served_and_linked(self):
+        status, ctype, body = self.req("GET", "/mobile.js")
+        self.assertEqual((status, ctype.split(";")[0]), (200, "text/javascript"))
+        self.assertIn(b"window.Mobile", body)
+        status, ctype, body = self.req("GET", "/mobile.css")
+        self.assertEqual((status, ctype.split(";")[0]), (200, "text/css"))
+        self.assertIn(b"@media", body)
+        html = self.req("GET", "/")[2].decode()
+        # після themes.css: правила телефона перекривають і класичні теми
+        self.assertLess(html.index('href="/themes.css"'), html.index('href="/mobile.css"'))
+        self.assertLess(html.index('src="/terminal.js"'), html.index('src="/mobile.js"'))
+
     def test_mark_and_validation(self):
         self.assertEqual(self.req("POST", "/api/mark", {"id": "aaa", "kind": "done"})[0], 200)
         self.assertEqual(self.board.card("aaa")["state"], "done")

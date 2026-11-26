@@ -1,0 +1,124 @@
+// Телефон: меню ☰ у заголовку, панель картки на весь екран зі смугою «← назва Звіт|Термінал ⋯»,
+// жести (свайп від лівого краю — назад, свайп по смузі чи звіту — інша вкладка), ряд клавіш над полем термінала.
+// На комп'ютері (PHONE не збігається) нічого з цього не видно: стилі — лише в mobile.css під тими самими умовами.
+window.Mobile = (() => {
+  const $ = id => document.getElementById(id);
+  const body = document.body, panel = $("panel");
+  const bar = document.createElement("div"), more = document.createElement("div"), keys = document.createElement("div");
+  bar.id = "m-bar"; more.id = "m-more"; keys.id = "m-keys";
+  more.innerHTML = `<div id="m-more-x" class="m-x"></div>`;
+  panel.prepend(bar, more);
+  $("term-bar").prepend(keys);
+
+  // ---------- ряд клавіш, яких бракує клавіатурі телефона ----------
+  const KEYS = [["Esc", "\x1b"], ["Tab", "\t"], ["⇧Tab", "\x1b[Z"], ["↑", "\x1b[A"], ["↓", "\x1b[B"], ["←", "\x1b[D"], ["→", "\x1b[C"],
+    ["Enter", "\r"], ["1", "1"], ["2", "2"], ["3", "3"], ["y", "y"], ["n", "n"], ["Ctrl+C", "\x03"], ["PgUp", "\x1b[5~"], ["PgDn", "\x1b[6~"]];
+  keys.innerHTML = KEYS.map(([label], i) => `<button type="button" tabindex="-1" data-key="${i}">${label}</button>`).join("");
+  // Не забираємо фокус: інакше клавіатура телефона сховається або, навпаки, відкриється.
+  for (const t of ["pointerdown", "mousedown"]) keys.addEventListener(t, e => { if (e.target.closest("[data-key]")) e.preventDefault(); });
+  keys.addEventListener("click", e => { const b = e.target.closest("[data-key]"); if (b && window.Term) Term.press(KEYS[+b.dataset.key][1]); });
+
+  // ---------- меню ☰ і «⋯» ----------
+  const setMenu = on => body.classList.toggle("m-menu-open", on);
+  const setMore = on => body.classList.toggle("m-more-open", on);
+  $("m-menu").addEventListener("click", () => setMenu(!body.classList.contains("m-menu-open")));
+  $("m-find").addEventListener("click", () => { setMenu(false); scrollTo({top: 0}); $("q").focus(); });
+  // Дотик поза відкритим меню лише закриває його і не натискає нічого під ним.
+  document.addEventListener("click", e => {
+    const t = e.target;
+    if (body.classList.contains("m-menu-open")) {
+      if (!t.closest("#hdr-tools, #m-menu")) { setMenu(false); e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if (t.closest("#hdr-tools button") && !t.closest(".fz")) setMenu(false);  // дію вибрано; шрифт можна тиснути кілька разів
+    }
+    if (body.classList.contains("m-more-open")) {
+      if (!t.closest("#m-more, #m-bar .m-dots")) { setMore(false); e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if (t.closest("#m-more button") && !t.closest(".fz")) setMore(false);
+    }
+    if (t.closest("#m-bar .m-dots")) setMore(!body.classList.contains("m-more-open"));
+  }, true);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { setMenu(false); setMore(false); } });
+
+  // ---------- панель ----------
+  let shown = null, pushed = false, popping = false;
+  const current = S => S.cards.find(x => x.id === S.sel) || (S.fresh?.id === S.sel ? S.fresh : null);
+  function render(S) {
+    const phone = PHONE.matches, c = current(S), open = !!c || S.view === "projects" || S.view === "new";
+    body.classList.toggle("m-card", !!c);
+    if (!c) setMore(false);
+    // Дії картки живуть у меню «⋯» на телефоні й над вкладками на комп'ютері.
+    const actions = $("panel-actions");
+    if (phone && actions.parentNode !== more) more.prepend(actions);
+    if (!phone && actions.parentNode !== panel) bar.after(actions);
+    if (c) {
+      const term = S.tab === "term" || !!c.fresh, k = term ? "term" : "panel";
+      const name = S.composers?.[c.id] && window.Tasks ? Tasks.composeName(c.project) : c.name || c.project;
+      setHtml("m-bar", `<button class="m-back" data-act="close" aria-label="Назад" title="Назад">←</button>
+        <span class="m-ttl">${esc(c.project_icon || c.icon)} ${esc(name)}</span>
+        <span class="m-seg"><button class="${term ? "" : "on"}" data-tab="report" ${c.fresh ? "disabled" : ""}>Звіт</button><button class="${term ? "on" : ""}" data-tab="term">Термінал${c.term ? " ●" : ""}</button></span>
+        <button class="m-dots" aria-label="Ще дії" title="Ще дії">⋯</button>`);
+      setHtml("m-more-x", `<button data-act="new" data-project="${esc(c.project)}">＋ Новий чат у «${esc(c.project)}»</button>
+        <button data-tact="compose" data-project="${esc(c.project)}">✎ Задача</button>
+        <button data-act="editor" ${c.fresh ? `data-path="${esc(c.cwd)}"` : `data-id="${esc(c.id)}"`}>&lt;/&gt; VS Code</button>
+        <span class="fz" data-label="${term ? "Шрифт термінала" : "Шрифт звіту"}"><button data-act="font" data-k="${k}" data-d="-1">A−</button><button data-act="font" data-k="${k}" data-d="1">A+</button></span>`);
+    }
+    // Кнопка «назад» телефона закриває панель, а не йде зі сторінки.
+    if (phone && open && !pushed) { history.pushState({mobilePanel: 1}, "", location.href); pushed = true; }
+    if (!open && pushed && !popping) { pushed = false; popping = true; history.back(); }
+    shown = open;
+  }
+  addEventListener("popstate", () => {
+    if (popping) { popping = false; history.replaceState(null, "", location.pathname); return; }
+    if (!pushed) return;
+    pushed = false;
+    if (shown) { S.sel = null; S.view = null; S.pjEdit = null; setMore(false); history.replaceState(null, "", location.pathname); window.render(); }
+  });
+
+  // ---------- жести ----------
+  const EDGE = 24, MIN = 60;
+  let g = null;
+  document.addEventListener("touchstart", e => {
+    g = null;
+    if (e.touches.length !== 1 || !PHONE.matches) return;
+    const t = e.touches[0], el = e.target;
+    const zone = el.closest?.("#m-bar") ? "bar" : el.closest?.("#panel-body") && body.classList.contains("m-card") ? "report" : null;
+    // Поля, таблиці й код гортаються вбік самі — там лише свайп від краю.
+    const own = el.closest?.("pre, table, input, textarea, select, #m-keys, #m-more, #hdr-tools");
+    g = {x: t.clientX, y: t.clientY, edge: t.clientX <= EDGE, zone: own ? null : zone};
+  }, {passive: true});
+  document.addEventListener("touchend", e => {
+    const s = g; g = null;
+    if (!s || e.changedTouches.length !== 1) return;
+    const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+    if (Math.abs(dx) < MIN || Math.abs(dx) <= 2 * Math.abs(dy)) return;
+    if (body.classList.contains("m-menu-open") || body.classList.contains("m-more-open")) return;
+    const open = panel.classList.contains("open");
+    if (s.edge && dx > 0 && open) return back();
+    const term = body.classList.contains("tab-term");
+    if (s.zone === "bar") return dx < 0 ? tab("term") : term ? tab("report") : back();
+    if (s.zone === "report" && dx < 0) return tab("term");
+  }, {passive: true});
+  document.addEventListener("touchcancel", () => { g = null; }, {passive: true});
+  const click = sel => { const b = document.querySelector(sel); if (b && !b.disabled) b.click(); return !!b; };
+  const back = () => click(body.classList.contains("m-card") ? "#m-bar [data-act=close]" : "#panel-body .top [data-act=close]");
+  const tab = name => click(`#m-bar [data-tab=${name}]`);
+
+  // ---------- висота під клавіатуру ----------
+  // Клавіатура телефона зменшує видиму частину сторінки: панель тримаємо в ній, щоб поле введення лишалось над клавіатурою.
+  const vv = window.visualViewport, root = document.documentElement.style;
+  function fitViewport() {
+    if (!vv || !PHONE.matches || vv.scale > 1.01) { root.removeProperty("--vvh"); root.removeProperty("--vvt"); return; }
+    root.setProperty("--vvh", Math.round(vv.height) + "px");
+    root.setProperty("--vvt", Math.round(vv.offsetTop) + "px");
+  }
+  vv?.addEventListener("resize", fitViewport);
+  vv?.addEventListener("scroll", fitViewport);
+  addEventListener("orientationchange", () => setTimeout(fitViewport, 300));
+  try { PHONE.addEventListener("change", () => { setMenu(false); setMore(false); fitViewport(); window.render(); }); } catch (e) {}
+  // Довга підказка про Shift+Enter телефону ні до чого
+  const text = $("term-text"), hint = text.placeholder;
+  const placeholder = () => { text.placeholder = PHONE.matches ? "Повідомлення для Claude…" : hint; };
+  try { PHONE.addEventListener("change", placeholder); } catch (e) {}
+  placeholder(); fitViewport();
+  return {render};
+})();
+render();
