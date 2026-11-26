@@ -1,0 +1,60 @@
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from agent_board.board import Board
+from agent_board.config import Config
+from agent_board.server import board_payload, make_handler
+from agent_board.store import Store
+from tests.helpers import assistant, human, write_lines
+
+
+class TaskApiTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.project = self.root / "server/shop"
+        (self.project / ".git").mkdir(parents=True)
+        write_lines(self.root / "claude/projects/-p/aaa.jsonl", [human("привіт", cwd=str(self.project)), assistant("вітаю")])
+        cfg = Config(claude_dir=self.root / "claude", db_path=self.root / "b.db", home=self.root, summary_enabled=False)
+        self.board = Board(cfg, Store(cfg.db_path))
+        self.addCleanup(self.board.close)
+        self.board.scan()
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.board, cfg, launcher=lambda *a, **k: None))
+        httpd.daemon_threads = True
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        self.port = httpd.server_address[1]
+
+    def post(self, path, body, origin=True):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        h = {"Content-Type": "application/json", **({"Origin": f"http://127.0.0.1:{self.port}"} if origin else {})}
+        conn.request("POST", path, body=json.dumps(body), headers=h)
+        r = conn.getresponse()
+        data = json.loads(r.read())
+        conn.close()
+        return r.status, data
+
+    def test_add_edit_confirm_delete(self):
+        version = self.board.snapshot()[0]
+        status, t = self.post("/api/tasks", {"action": "add", "root": str(self.project), "title": "Фільтр"})
+        self.assertEqual((status, t["project"], t["state"]), (200, "shop", "todo"))
+        self.assertGreater(self.board.snapshot()[0], version, "сторінки отримують подію")
+        self.assertEqual(board_payload(self.board)["tasks"][0]["title"], "Фільтр")
+        self.assertEqual(self.post("/api/tasks", {"action": "edit", "id": t["id"], "title": "Фільтр ціни", "body": "від і до"})[1]["body"], "від і до")
+        self.board.tasks.update(t["id"], state="draft")
+        self.assertEqual(self.post("/api/tasks", {"action": "confirm", "id": t["id"]})[1]["state"], "todo")
+        self.assertEqual(self.post("/api/tasks", {"action": "delete", "id": t["id"]}), (200, {"ok": True}))
+        self.assertEqual(board_payload(self.board)["tasks"], [])
+
+    def test_rejects(self):
+        for body in ({"action": "add", "root": "/etc", "title": "x"}, {"action": "add", "root": str(self.project), "title": ""},
+                     {"action": "edit", "id": 99, "title": "x"}, {"action": "nope"}, {"action": "edit", "id": "1", "title": "x"}):
+            self.assertEqual(self.post("/api/tasks", body)[0], 400, body)
+        self.assertEqual(self.post("/api/tasks", {"action": "add", "root": str(self.project), "title": "x"}, origin=False)[0], 403)

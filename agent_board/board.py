@@ -11,6 +11,7 @@ from .projects import ProjectRef, ProjectResolver, family_of, related_projects
 from .status import compute_state
 from .store import Mark, Store
 from .summarizer import Summarizer, build_prompt
+from .tasks import Tasks
 from .transcript import Transcript, update
 
 log = logging.getLogger("agent_board")
@@ -41,6 +42,7 @@ class Board:
         self._status: dict = {}
         self._lock = threading.RLock()
         self.changed = threading.Condition()
+        self.tasks = Tasks(cfg.db_path)
         self.term = None       # TermService, якщо сервер його створив
         self.term_info = None  # TermService: стан термінала картки
         self.summarizer = None
@@ -56,6 +58,7 @@ class Board:
     def close(self) -> None:
         if self.summarizer:
             self.summarizer.stop()
+        self.tasks.close()
         self.store.close()
 
     # ---------- читання ----------
@@ -276,6 +279,16 @@ class Board:
             self.version += 1
             self.changed.notify_all()
             return True
+
+    def bump(self) -> None:
+        """Змінилось щось поза картками (задачі): сторінки отримують нову подію з тим самим набором карток."""
+        with self.changed:
+            self.version += 1
+            self.changed.notify_all()
+
+    def task_root(self, root) -> dict | None:
+        """Тека проєкту для задач: лише одна з тих, які дошка вже знає (як для «Нового чату»)."""
+        return next((f for f in self.folders() if f["path"] == root), None) if isinstance(root, str) else None
 
     # ---------- API для сервера ----------
     def snapshot(self) -> tuple[int, list[dict]]:

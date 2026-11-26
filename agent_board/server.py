@@ -16,6 +16,7 @@ from .dictation import MAX_PCM, Dictation
 from .jump import TERMINATOR_CONFIG, clean_env, open_in_terminator
 from .store import Store
 from .term_api import TermService
+from .tasks import TaskError
 from .terminal import Terminals, title_settings
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,6 +37,7 @@ def board_payload(board: Board) -> dict:
     version, cards = board.snapshot()
     return {"version": version, "build": BUILD, "jump": system.can_open_window(), "editor": bool(editor.command()), "dictation": bool(board.term and board.term.dictation.available),
             "terminals": {"open": board.term.open_count, "max": board.term.terminals.max_terminals} if board.term else None, "board": board.cfg.board_name, "planet": board.cfg.planet, "cards": cards,
+            "tasks": board.tasks.list(board.cfg.max_age_days),
             "haiku": board.summary_status()}
 
 
@@ -233,6 +235,8 @@ def make_handler(board: Board, cfg: Config, launcher=subprocess.Popen, terminato
                 return self._json(*term.post(path, body))
             if path == "/api/title":
                 return self._json(200, {"title": board.take_title(sid) if isinstance(sid, str) else None})
+            if path == "/api/tasks":
+                return self._tasks(body)
             if path == "/api/open":
                 return self._open(body.get("url"))
             if path == "/api/editor":
@@ -246,6 +250,35 @@ def make_handler(board: Board, cfg: Config, launcher=subprocess.Popen, terminato
             if not is_web_url(url):
                 return self._json(400, {"error": "bad url"})
             self._launch(system.open_url_argv(url))
+
+        def _tasks(self, body: dict):
+            """Ваші зміни задач: add / edit / delete / confirm."""
+            action, tid = body.get("action"), body.get("id")
+            try:
+                if action == "add":
+                    folder = board.task_root(body.get("root"))
+                    if not folder:
+                        return self._json(400, {"error": "невідома тека — додайте її в «Проєкти»"})
+                    task = board.tasks.add(folder["path"], folder["project"], body.get("title"), body.get("body") or "")
+                elif not isinstance(tid, int):
+                    return self._json(400, {"error": "bad request"})
+                elif action == "edit":
+                    fields = {k: body[k] for k in ("title", "body") if k in body}
+                    task = board.tasks.update(tid, **fields)
+                elif action == "confirm":
+                    task = board.tasks.get(tid)
+                    if not task or task["state"] != "draft":
+                        return self._json(400, {"error": "це не чернетка"})
+                    task = board.tasks.update(tid, state="todo")
+                elif action == "delete":
+                    board.tasks.delete(tid)
+                    task = None
+                else:
+                    return self._json(400, {"error": "bad request"})
+            except TaskError as exc:
+                return self._json(400, {"error": str(exc)})
+            board.bump()
+            return self._json(200, task or {"ok": True})
 
         def _editor(self, body: dict):
             """{id} — тека картки, {path} — одна з тек, які дошка вже знає: довільний шлях зі сторінки не відкриваємо."""
