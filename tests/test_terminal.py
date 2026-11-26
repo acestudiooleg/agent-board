@@ -1,4 +1,6 @@
+import json
 import os
+import shlex
 import shutil
 import tempfile
 import time
@@ -8,7 +10,7 @@ from unittest import mock
 
 from agent_board import attach
 from agent_board.attach import Viewers
-from agent_board.terminal import KEEP_ERROR, MAX_TERMINALS, TerminalError, Terminals, claude_argv, clean_text, terminal_env
+from agent_board.terminal import KEEP_ERROR, MAX_TERMINALS, TerminalError, Terminals, board_settings, claude_argv, clean_text, terminal_env
 
 
 def wait_for(check, timeout=5.0):
@@ -30,6 +32,18 @@ class PureTest(unittest.TestCase):
     def test_new_chat_argv(self):
         self.assertEqual(claude_argv("a-1", new=True)[2], "claude --session-id a-1" + KEEP_ERROR)
 
+    def test_claude_argv_with_prompt(self):
+        argv = claude_argv("abc", new=True, prompt="зроби 'це'\nі те")
+        self.assertIn("--session-id abc", argv[-1])
+        self.assertIn(shlex.quote("зроби 'це'\nі те"), argv[-1])
+        self.assertNotIn("зроби", claude_argv("abc")[-1])
+
+    def test_board_settings(self):
+        s = json.loads(board_settings(8091, title=True))
+        self.assertEqual(s["permissions"]["allow"], ["Bash(agent-board task:*)"])
+        self.assertIn("UserPromptSubmit", s["hooks"])
+        self.assertNotIn("hooks", json.loads(board_settings(8091, title=False)))
+
     def test_clean_text_drops_escape(self):
         self.assertEqual(clean_text("а\x1b[201~\r\nб\x03\t\x9bв"), "а[201~\nб\tв")
 
@@ -47,6 +61,13 @@ class TerminalTest(unittest.TestCase):
         self.t.tmux("kill-server", check=False)
         Path(os.environ.get("TMUX_TMPDIR", "/tmp"), f"tmux-{os.getuid()}", self.t.socket).unlink(missing_ok=True)
         self.tmp.cleanup()
+
+    def test_start_passes_env_and_prompt(self):
+        seen = Path(self.tmp.name) / "seen"
+        terms = Terminals(self.t.socket, prompt_command=lambda sid, prompt, new: ["bash", "-c", f'echo "$AGENT_BOARD_PORT|$X|{prompt}" > {seen}; sleep 30'],
+                          env={"AGENT_BOARD_PORT": "8091"})
+        terms.start("s1", self.tmp.name, prompt="привіт", env={"X": "1"})
+        self.assertTrue(wait_for(lambda: seen.exists() and seen.read_text().strip() == "8091|1|привіт"))
 
     def screen(self, name):
         return self.t.tmux("capture-pane", "-p", "-t", f"={name}:", check=False)

@@ -13,7 +13,7 @@ from agent_board.board import Board, short_title
 from agent_board.config import Config
 from agent_board.server import make_handler
 from agent_board.store import Store
-from agent_board.terminal import claude_argv, title_settings
+from agent_board.terminal import board_settings, claude_argv
 from tests.helpers import assistant, human, write_lines
 
 
@@ -78,7 +78,7 @@ class TitleTest(unittest.TestCase):
             self.assertEqual(short_title(bad), "")
 
     def test_argv(self):
-        settings = title_settings(8091)
+        settings = board_settings(8091, title=True)
         hook = json.loads(settings)["hooks"]["UserPromptSubmit"][0]["hooks"][0]
         self.assertIn("title_hook.py 8091", hook["command"])
         argv = claude_argv("a-1", settings=settings)[2]

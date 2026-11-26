@@ -37,17 +37,21 @@ KEEP_ERROR = ('; rc=$?; case $rc in 0|129|130|143) ;; *) '
               'printf "\\n[Claude завершився з кодом %s — Enter закриє термінал]\\n" "$rc"; read -r _;; esac')
 
 
-def title_settings(port: int) -> str:
-    """Налаштування лише для сесій дошки (--settings): хук, що дає Claude Code назву розмови."""
-    hook = shlex.join([sys.executable, "-I", str(Path(__file__).with_name("title_hook.py")), str(port)])
-    return json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": hook, "timeout": 3}]}]}})
+def board_settings(port: int, title: bool = True) -> str:
+    """Налаштування лише для сесій дошки (--settings): дозвіл на `agent-board task` і (за бажанням) хук назви розмови."""
+    out = {"permissions": {"allow": ["Bash(agent-board task:*)"]}}
+    if title:
+        hook = shlex.join([sys.executable, "-I", str(Path(__file__).with_name("title_hook.py")), str(port)])
+        out["hooks"] = {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": hook, "timeout": 3}]}]}
+    return json.dumps(out)
 
 
-def claude_argv(sid: str, config_dir: str = "", new: bool = False, settings: str = "") -> list[str]:
+def claude_argv(sid: str, config_dir: str = "", new: bool = False, settings: str = "", prompt: str = "") -> list[str]:
     flag = "--session-id" if new else "--resume"
     extra = f" --settings {shlex.quote(settings)}" if settings else ""
+    first = f" {shlex.quote(prompt)}" if prompt else ""
     env = f"CLAUDE_CONFIG_DIR={shlex.quote(config_dir)} " if config_dir else ""
-    return system.shell_argv(f"{env}claude {flag} {shlex.quote(sid)}{extra}{KEEP_ERROR}")
+    return system.shell_argv(f"{env}claude {flag} {shlex.quote(sid)}{extra}{first}{KEEP_ERROR}")
 
 
 def clean_text(text: str) -> str:
@@ -58,10 +62,12 @@ def clean_text(text: str) -> str:
 
 class Terminals:
     def __init__(self, socket: str, config_dir: str = "", command=None, new_command=None, settings: str = "",
-                 max_terminals: int = MAX_TERMINALS):
+                 max_terminals: int = MAX_TERMINALS, prompt_command=None, env: dict | None = None):
         self.socket, self.max_terminals = socket, max_terminals
         self.command = command or (lambda sid: claude_argv(sid, config_dir, settings=settings))
         self.new_command = new_command or command or (lambda sid: claude_argv(sid, config_dir, new=True, settings=settings))
+        self.prompt_command = prompt_command or (lambda sid, prompt, new: claude_argv(sid, config_dir, new, settings, prompt))
+        self.env = dict(env or {})
         self.lock = threading.RLock()
 
     # ---------- tmux ----------
@@ -100,7 +106,8 @@ class Terminals:
         return None
 
     # ---------- дії ----------
-    def start(self, sid: str, cwd: str, cols: int = 120, rows: int = 36, new: bool = False) -> str:
+    def start(self, sid: str, cwd: str, cols: int = 120, rows: int = 36, new: bool = False, prompt: str = "",
+              env: dict | None = None) -> str:
         if not SID_RE.fullmatch(sid):
             raise TerminalError("неприпустимий id розмови")
         if not cwd.startswith("/") or not Path(cwd).is_dir():
@@ -112,8 +119,9 @@ class Terminals:
                 return name
             if len(panes) >= self.max_terminals:
                 raise TerminalsFull(f"уже відкрито {self.max_terminals} терміналів — завершіть якийсь (список: ⌨ угорі)")
-            self.tmux("new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd, "--",
-                      *(self.new_command if new else self.command)(sid))
+            argv = self.prompt_command(sid, prompt, new) if prompt else (self.new_command if new else self.command)(sid)
+            extra = [x for k, v in {**self.env, **(env or {})}.items() for x in ("-e", f"{k}={v}")]
+            self.tmux("new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd, *extra, "--", *argv)
         return name
 
     def stop(self, name: str) -> None:
