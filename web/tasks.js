@@ -109,12 +109,13 @@ window.Tasks = (() => {
   document.addEventListener("keydown", async e => {
     if (e.key !== "Enter" || e.isComposing || e.target.id !== "task-new" || !e.target.value.trim() || busy) return;
     busy = true;
-    const input = e.target;
+    const title = e.target.value;
+    e.target.value = "";  // очищаємо до запиту: подія з сервера перемальовує колонку раніше за відповідь
     try {
-      const r = await post("/api/tasks", {action: "add", project: window.S.project, title: input.value});
-      if (r.error) return toast(r.error);
-      input.value = "";
-      (document.getElementById("task-new") || input).focus();
+      const r = await post("/api/tasks", {action: "add", project: window.S.project, title});
+      const live = document.getElementById("task-new");
+      if (r.error) { if (live && !live.value) live.value = title; return toast(r.error); }
+      live?.focus();
     } finally { busy = false; }
   });
   // Відмальовує колонку, не гублячи фокус, текст і виділення в полях (дошка оновлюється на кожну подію).
@@ -132,5 +133,6 @@ window.Tasks = (() => {
     n.value = sel.v; n.focus();
     try { n.setSelectionRange(sel.a, sel.b); } catch (x) {}
   }
+  try { matchMedia("(max-width:900px)").addEventListener("change", () => render()); } catch (e) {}
   return {html, picked, mount};
 })();
