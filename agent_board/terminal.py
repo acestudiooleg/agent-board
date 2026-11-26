@@ -126,7 +126,8 @@ class Terminals:
             if len(panes) >= self.max_terminals:
                 raise TerminalsFull(f"уже відкрито {self.max_terminals} терміналів — завершіть якийсь (список: ⌨ угорі)")
             argv = self.prompt_command(sid, prompt, new) if prompt else (self.new_command if new else self.command)(sid)
-            extra = [x for k, v in {**self.env, **(env or {})}.items() for x in ("-e", f"{k}={v}")]
+            # кожен термінал знає свою розмову: `agent-board task` звітує лише про свою задачу
+            extra = [x for k, v in {**self.env, **(env or {}), "AGENT_BOARD_SESSION": sid}.items() for x in ("-e", f"{k}={v}")]
             self.tmux("new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd, *extra, "--", *argv)
         return name
 

@@ -27,7 +27,8 @@ def agent_prompt(task: dict, git: bool) -> str:
              if git else "Працюй лише в цій теці.\n")
     return (f"Задача #{task['id']} з дошки: {task['title']}\n\n{task['body'] or ''}\n\n{rules}"
             "Якщо потрібне моє рішення — спитай тут, у розмові.\n"
-            f"Коли закінчиш, виконай: agent-board task review {task['id']} \"2–3 речення: що зроблено і як перевірити\"")
+            f"Коли закінчиш, виконай: agent-board task review {task['id']} \"2–3 речення: що зроблено і як перевірити\"\n"
+            "Текст звіту — звичайний текст у подвійних лапках, без символів ` і $.")
 
 
 class Runner:
@@ -79,6 +80,8 @@ class Runner:
             task = self.tasks.get(body["id"]) if type(body.get("id")) is int else None
             if not task or task["state"] != "running":
                 return 409, {"error": "задача не в роботі"}
+            if not isinstance(body.get("session"), str) or body["session"] != task["session_id"]:
+                return 409, {"error": "це не ваша задача: звітує лише агент, якого дошка на неї запустила"}
             if action == "review":
                 self.tasks.update(task["id"], state="review", report=text)
             elif action == "note":
@@ -130,16 +133,20 @@ class Runner:
             fields.update(branch=branch, worktree=cwd, base_branch=base)
         elif any(t["root"] == root and t["state"] in BUSY for t in self.tasks.list()):
             raise TaskError("тека без git: одночасно лише одна задача в роботі")
+        started = False
         try:
             self.terminals.start(sid, cwd, 120, 36, new=True, prompt=agent_prompt(task, git))
-        except TerminalError:
+            started = True
+            self.tasks.update(tid, **fields)  # задачу могли видалити, поки стартував термінал
+        except Exception:
+            if started:
+                self.stop(sid)
             if git:
                 try:
                     wt.remove(root, cwd, fields["branch"])
                 except wt.GitError:
-                    pass  # показуємо першу помилку — термінала
+                    pass  # показуємо першу помилку
             raise
-        self.tasks.update(tid, **fields)
 
     # ---------- перевірка ----------
     def _task(self, tid, *states) -> dict:

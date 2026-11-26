@@ -118,10 +118,15 @@ class TaskApiTest(unittest.TestCase):
         from agent_board import task_cli
         from agent_board.runner import Runner
         t = self.board.tasks.add(str(self.project), "shop", "Задача")
-        self.board.tasks.update(t["id"], state="running")
+        self.board.tasks.update(t["id"], state="running", session_id="s-1")
         self.board.runner = Runner(self.board.tasks, None, self.root / "wt", project_for=self.board.project_at)
-        with mock.patch.dict(os.environ, {"AGENT_BOARD_PORT": str(self.port)}), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        with mock.patch.dict(os.environ, {"AGENT_BOARD_PORT": str(self.port), "AGENT_BOARD_SESSION": "s-2"}), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(task_cli.main(["note", str(t["id"]), "half"]), 1)
+        self.assertIn("не ваша задача", err.getvalue())
+        with mock.patch.dict(os.environ, {"AGENT_BOARD_PORT": str(self.port), "AGENT_BOARD_SESSION": "s-1"}), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(task_cli.main(["note", str(t["id"]), "half"]), 0)
+            self.assertEqual(task_cli.main(["review", str(t["id"])]), 2, "без тексту звіту")
+            self.assertEqual(task_cli.main(["note", str(t["id"]), " "]), 2)
             self.assertEqual(task_cli.main(["review", str(t["id"]), "зроблено,", "тести OK"]), 0)
             self.assertEqual(task_cli.main(["review", "abc", "x"]), 2)
             self.assertEqual(task_cli.main(["review", str(t["id"]), "ще"]), 1, "уже не в роботі")

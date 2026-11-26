@@ -60,7 +60,10 @@ def create(root: str, branch: str, path: str, base: str) -> None:
     if branch_exists(root, branch):
         raise GitError(f"гілка {branch} уже є")
     existed = Path(path).exists()
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    try:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise GitError(f"теку для worktree не створити: {exc}") from None
     try:
         _git(root, "worktree", "add", "-b", branch, "--", path, base)
     except GitError:

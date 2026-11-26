@@ -167,3 +167,9 @@ class WorktreesTest(unittest.TestCase):
         self.assertIn("хук не пустив", str(ctx.exception))
         self.assertNotEqual(subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=self.repo).returncode, 0, "злиття скасовано")
         self.assertFalse(wt.dirty(str(self.repo)))
+
+    def test_mkdir_error_is_git_error(self):
+        with mock.patch("agent_board.worktrees.Path.mkdir", side_effect=PermissionError("заборонено")):
+            with self.assertRaises(wt.GitError):
+                wt.create(str(self.repo), "task/1-x", str(self.path), "main")
+        self.assertFalse(wt.branch_exists(str(self.repo), "task/1-x"))

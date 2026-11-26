@@ -12,13 +12,15 @@ from tests.test_worktrees import git
 
 class FakeTerminals:
     def __init__(self, free=12):
-        self.started, self.free = [], free
+        self.started, self.free, self.on_start = [], free, None
 
     def start(self, sid, cwd, cols=120, rows=36, new=False, prompt="", env=None):
         from agent_board.terminal import TerminalsFull
         if len(self.started) >= self.free:
             raise TerminalsFull("уже відкрито")
         self.started.append({"sid": sid, "cwd": cwd, "new": new, "prompt": prompt, "env": env or {}})
+        if self.on_start:
+            self.on_start(sid)
         return "ab-" + sid
 
 
@@ -78,6 +80,19 @@ class RunnerTest(unittest.TestCase):
         self.terms.free = 2
         self.assertEqual(self.runner.run([ids[1]])["started"], [ids[1]], "повтор після помилки термінала")
 
+    def test_any_failure_after_start_cleans_up(self):
+        t = self.tasks.add(str(self.repo), "shop", "Фільтр")
+        self.terms.on_start = lambda sid: self.tasks.delete(t["id"])  # задачу видалили, поки стартував термінал
+        result = self.runner.run([t["id"]])
+        self.assertIn(t["id"], result["errors"])
+        self.assertEqual(self.stopped, [self.terms.started[0]["sid"]], "запущений термінал закрито")
+        self.assertEqual((self.branches(), len(git(self.repo, "worktree", "list").splitlines())), ([], 1))
+        t = self.tasks.add(str(self.repo), "shop", "Інша")
+        self.terms.on_start = lambda sid: (_ for _ in ()).throw(RuntimeError("збій"))
+        with self.assertRaises(RuntimeError):
+            self.runner.run([t["id"]])
+        self.assertEqual((self.branches(), self.tasks.get(t["id"])["state"]), ([], "todo"), "і після непередбаченої помилки")
+
     def test_taken_branch_gets_suffix(self):
         t = self.tasks.add(str(self.repo), "shop", "Фільтр")
         git(self.repo, "branch", f"task/{t['id']}-filtr")  # гілка скасованої задачі лишається
@@ -123,6 +138,7 @@ class RunnerTest(unittest.TestCase):
         for text in ("T", "B", "agent-board task review 7", "Коміть"):
             self.assertIn(text, p)
         self.assertTrue(p.startswith("Задача #7"))
+        self.assertIn("без символів ` і $", p, "бектики в подвійних лапках bash підставив би як команду")
         self.assertNotIn("Коміть", agent_prompt({"id": 7, "title": "T", "body": ""}, git=False))
 
     def test_post_run_validates_ids(self):
@@ -140,13 +156,17 @@ class RunnerTest(unittest.TestCase):
     def test_report_review_draft_note(self):
         t = self.tasks.add(str(self.repo), "shop", "Задача")
         self.runner.run([t["id"]])
-        self.assertEqual(self.runner.report({"id": t["id"], "action": "note", "text": "половина"}), (200, {"ok": True}))
+        sid = self.tasks.get(t["id"])["session_id"]
+        for bad in ({}, {"session": "чужа"}, {"session": 5}):
+            self.assertEqual(self.runner.report({"id": t["id"], "action": "review", "text": "x", **bad})[0], 409, bad)
+        self.assertEqual(self.tasks.get(t["id"])["state"], "running", "звіт лише від свого агента")
+        self.assertEqual(self.runner.report({"id": t["id"], "action": "note", "text": "половина", "session": sid}), (200, {"ok": True}))
         self.assertEqual((self.tasks.get(t["id"])["state"], self.tasks.get(t["id"])["report"]), ("running", "половина"))
-        self.assertEqual(self.runner.report({"id": t["id"], "action": "review", "text": "готово, тести OK"}), (200, {"ok": True}))
+        self.assertEqual(self.runner.report({"id": t["id"], "action": "review", "text": "готово, тести OK", "session": sid}), (200, {"ok": True}))
         self.assertEqual((self.tasks.get(t["id"])["state"], self.tasks.get(t["id"])["report"]), ("review", "готово, тести OK"))
-        self.assertEqual(self.runner.report({"id": t["id"], "action": "review", "text": "ще раз"})[0], 409, "уже не в роботі")
+        self.assertEqual(self.runner.report({"id": t["id"], "action": "review", "text": "ще раз", "session": sid})[0], 409, "уже не в роботі")
         self.assertEqual(self.runner.report({"id": 999, "action": "review", "text": "x"})[0], 409)
-        self.assertEqual(self.runner.report({"id": t["id"], "action": "review", "text": 5})[0], 400)
+        self.assertEqual(self.runner.report({"id": t["id"], "action": "review", "text": 5, "session": sid})[0], 400)
         status, d = self.runner.report({"action": "draft", "root": str(self.repo), "title": "Нова", "text": "опис"})
         self.assertEqual((status, self.tasks.get(d["id"])["state"], self.tasks.get(d["id"])["project"]), (200, "draft", "shop"))
         self.assertEqual(self.runner.report({"action": "draft", "root": "/elsewhere", "title": "x"})[0], 409)
@@ -162,6 +182,10 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual((status, self.tasks.get(d["id"])["project"]), (200, "blog"))
         self.assertEqual(runner.report({"action": "draft", "root": str(other / "sub"), "title": "x"})[0], 409, "лише корінь проєкту")
 
+    def review(self, tid):
+        sid = self.tasks.get(tid)["session_id"]
+        self.assertEqual(self.runner.report({"id": tid, "action": "review", "text": "ok", "session": sid})[0], 200)
+
     def started(self, title="Задача"):
         t = self.tasks.add(str(self.repo), "shop", title)
         self.runner.run([t["id"]])
@@ -171,7 +195,7 @@ class RunnerTest(unittest.TestCase):
         Path(t["worktree"], name).write_text(text)
         git(t["worktree"], "add", ".")
         git(t["worktree"], "commit", "-qm", name)
-        self.runner.report({"id": t["id"], "action": "review", "text": "ok"})
+        self.review(t["id"])
 
     def test_accept_merges_and_cleans(self):
         t = self.started()
@@ -248,7 +272,7 @@ class RunnerTest(unittest.TestCase):
         plain.mkdir()
         t = self.tasks.add(str(plain), "notes", "a")
         self.runner.run([t["id"]])
-        self.runner.report({"id": t["id"], "action": "review", "text": "ok"})
+        self.review(t["id"])
         self.assertEqual(self.runner.accept(t["id"]), (200, {"ok": True, "result": "done"}))
         self.assertEqual(self.tasks.get(t["id"])["state"], "done")
 
@@ -299,7 +323,7 @@ class RunnerTest(unittest.TestCase):
         t = self.started()
         self.finish(t)
         self.assertEqual(self.runner.post("return", {"id": t["id"], "text": "ще тест"}, B())[0], 200)
-        self.runner.report({"id": t["id"], "action": "review", "text": "ok"})
+        self.review(t["id"])
         self.assertEqual(self.runner.post("accept", {"id": t["id"]}, B()), (200, {"ok": True, "result": "merged"}))
         self.assertEqual(self.runner.post("cancel", {"id": t["id"]}, B())[0], 409)
         self.assertEqual(self.runner.post("fix", {"id": t["id"]}, B())[0], 409)

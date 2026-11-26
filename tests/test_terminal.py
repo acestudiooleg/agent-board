@@ -69,10 +69,14 @@ class TerminalTest(unittest.TestCase):
 
     def test_start_passes_env_and_prompt(self):
         seen = Path(self.tmp.name) / "seen"
-        terms = Terminals(self.t.socket, prompt_command=lambda sid, prompt, new: ["bash", "-c", f'echo "$AGENT_BOARD_PORT|$X|{prompt}" > {seen}; sleep 30'],
+        both = Path(self.tmp.name) / "both"
+        terms = Terminals(self.t.socket, prompt_command=lambda sid, prompt, new: ["bash", "-c", f'echo "$AGENT_BOARD_PORT|$X|{prompt}|$AGENT_BOARD_SESSION" > {seen}; sleep 30'],
+                          command=lambda sid: ["bash", "-c", f'echo "$AGENT_BOARD_SESSION" > {both}; sleep 30'],
                           env={"AGENT_BOARD_PORT": "8091"})
-        terms.start("s1", self.tmp.name, prompt="привіт", env={"X": "1"})
-        self.assertTrue(wait_for(lambda: seen.exists() and seen.read_text().strip() == "8091|1|привіт"))
+        terms.start("s1", self.tmp.name, prompt="привіт", env={"X": "1", "AGENT_BOARD_SESSION": "підміна"})
+        self.assertTrue(wait_for(lambda: seen.exists() and seen.read_text().strip() == "8091|1|привіт|s1"), "кожен термінал знає свою розмову")
+        terms.start("s2", self.tmp.name)  # продовження без промпту (так само «Забрати»)
+        self.assertTrue(wait_for(lambda: both.exists() and both.read_text().strip() == "s2"))
 
     def test_path_prefix_reaches_pane(self):
         root, out = Path(self.tmp.name) / "board root", Path(self.tmp.name) / "path"

@@ -1,5 +1,6 @@
 """agent-board task review <n> "текст" | note <n> "текст" | add --draft "назва" ["опис"]
-Для агентів у терміналах дошки: пише на дошку, чий порт у AGENT_BOARD_PORT.
+Для агентів у терміналах дошки: пише на дошку, чий порт у AGENT_BOARD_PORT; review/note — лише про задачу
+цієї розмови (AGENT_BOARD_SESSION).
 review/note — за номером задачі (тека неважлива, зокрема worktree); add --draft — у корені проєкту."""
 import http.client
 import json
@@ -12,8 +13,9 @@ def main(argv: list[str]) -> int:
     if not port.isdigit():
         print("AGENT_BOARD_PORT не задано: команда працює лише в терміналі, який запустила дошка", file=sys.stderr)
         return 1
-    if len(argv) >= 2 and argv[0] in ("review", "note") and argv[1].isdigit():
-        body = {"action": argv[0], "id": int(argv[1]), "text": " ".join(argv[2:])}
+    if len(argv) >= 3 and argv[0] in ("review", "note") and argv[1].isdigit() and " ".join(argv[2:]).strip():
+        body = {"action": argv[0], "id": int(argv[1]), "text": " ".join(argv[2:]).strip(),
+                "session": os.environ.get("AGENT_BOARD_SESSION", "")}
     elif len(argv) >= 3 and argv[:2] == ["add", "--draft"]:
         try:  # ./agent-board робить cd у теку дошки, тож свою теку передає в AGENT_BOARD_CWD
             root = os.environ.get("AGENT_BOARD_CWD") or os.getcwd()
