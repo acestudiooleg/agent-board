@@ -1,12 +1,15 @@
-"""Агенти для задач: worktree, стартовий промпт, запуск у терміналі дошки; звіт агента (`agent-board task`)."""
+"""Агенти для задач: worktree, стартовий промпт, запуск у терміналі дошки; звіт агента (`agent-board task`);
+прийняти зі злиттям / повернути з коментарем / виправити конфлікт / скасувати."""
 import re
 import threading
 import uuid
 from pathlib import Path
 
 from . import worktrees as wt
-from .tasks import TaskError, Tasks
+from .tasks import MAX_BODY, TaskError, Tasks
 from .terminal import TerminalError
+
+BUSY = ("running", "review", "conflict")  # задача тримає теку без git
 
 TRANSLIT = dict(zip("абвгґдеєжзиіїйклмнопрстуфхцчшщьюяыэё",
                     ["a", "b", "v", "h", "g", "d", "e", "ie", "zh", "z", "y", "i", "i", "i", "k", "l", "m", "n", "o", "p", "r", "s",
@@ -28,10 +31,13 @@ def agent_prompt(task: dict, git: bool) -> str:
 
 
 class Runner:
-    def __init__(self, tasks: Tasks, terminals, worktrees_dir: Path, project_for=lambda root: None):
-        """project_for(root) — назва проєкту дошки, корінь якого саме root (Board.project_at), інакше None."""
-        self.tasks, self.terminals, self.dir, self.project_for = tasks, terminals, Path(worktrees_dir), project_for
-        self._lock = threading.Lock()  # дві вкладки не запустять ту саму задачу двічі
+    def __init__(self, tasks: Tasks, terminals, worktrees_dir: Path, stop=lambda sid: None, say=lambda sid, cwd, text: None,
+                 project_for=lambda root: None):
+        """stop(sid) — закрити термінал розмови; say(sid, cwd, text) — текст у розмову (TermService);
+        project_for(root) — назва проєкту дошки, корінь якого саме root (Board.project_at), інакше None."""
+        self.tasks, self.terminals, self.dir = tasks, terminals, Path(worktrees_dir)
+        self.stop, self.say, self.project_for = stop, say, project_for
+        self._lock = threading.RLock()  # дві вкладки не запустять, не зіллють і не скасують ту саму задачу двічі
 
     def post(self, action: str, body: dict, board) -> tuple[int, dict]:
         if action == "run":
@@ -42,6 +48,13 @@ class Runner:
             board.scan()
             board.bump()
             return 200, result
+        if action in ("accept", "fix", "cancel", "return"):
+            tid = body.get("id")
+            code, data = {"accept": lambda: self.accept(tid), "fix": lambda: self.fix(tid), "cancel": lambda: self.cancel(tid),
+                          "return": lambda: self.give_back(tid, body.get("text"))}[action]()
+            board.scan()
+            board.bump()
+            return code, data
         if action == "report":
             code, data = self.report(body)
             if code == 200:
@@ -115,7 +128,7 @@ class Runner:
             branch, cwd = self._free_name(root, tid, task["title"])
             wt.create(root, branch, cwd, base)
             fields.update(branch=branch, worktree=cwd, base_branch=base)
-        elif any(t["root"] == root and t["state"] == "running" for t in self.tasks.list()):
+        elif any(t["root"] == root and t["state"] in BUSY for t in self.tasks.list()):
             raise TaskError("тека без git: одночасно лише одна задача в роботі")
         try:
             self.terminals.start(sid, cwd, 120, 36, new=True, prompt=agent_prompt(task, git))
@@ -127,3 +140,82 @@ class Runner:
                     pass  # показуємо першу помилку — термінала
             raise
         self.tasks.update(tid, **fields)
+
+    # ---------- перевірка ----------
+    def _task(self, tid, *states) -> dict:
+        task = self.tasks.get(tid) if type(tid) is int else None
+        if not task or task["state"] not in states:
+            raise TaskError("задача не в тому стані: оновіть сторінку")
+        return task
+
+    def accept(self, tid) -> tuple[int, dict]:
+        with self._lock:
+            try:
+                task = self._task(tid, "review")
+                if not task["branch"]:  # тека без git
+                    self.stop(task["session_id"])
+                    self.tasks.update(tid, state="done", error=None)
+                    return 200, {"ok": True, "result": "done"}
+                root, tree = task["root"], task["worktree"]
+                if not Path(root).is_dir():
+                    return 409, {"error": f"основної теки проєкту немає: {root}"}
+                if not wt.is_repo(root):
+                    return 409, {"error": f"основна тека проєкту вже не git-репозиторій: {root}"}
+                if not tree or not Path(tree).is_dir():
+                    return 409, {"error": f"теки worktree немає: {tree} — скасуйте задачу"}
+                if wt.dirty(tree, untracked=True):
+                    return 409, {"error": "агент не все закомітив — поверніть задачу з коментарем"}
+                result = wt.merge(root, task["branch"], task["base_branch"])
+            except (TaskError, wt.GitError) as exc:
+                return 409, {"error": str(exc)}
+            if result == "conflict":
+                self.tasks.update(tid, state="conflict", error=f"конфлікт злиття з {task['base_branch']}")
+                return 200, {"ok": True, "result": "conflict"}
+            self.stop(task["session_id"])
+            try:
+                wt.remove(root, tree, task["branch"])
+                error = None
+            except wt.GitError as exc:
+                error = f"злито, але worktree не прибрано: {exc}"
+            self.tasks.update(tid, state="done", error=error)
+            return 200, {"ok": True, "result": "merged"}
+
+    def _say(self, tid, states: tuple, text: str, error=None) -> tuple[int, dict]:
+        """Текст у розмову агента й задача знову «в роботі». Не вдалося (немає місця на термінал) — стан як був."""
+        with self._lock:
+            try:
+                task = self._task(tid, *states)
+                self.say(task["session_id"], task["worktree"] or task["root"], text(task))
+            except (TaskError, TerminalError) as exc:
+                return 409, {"error": str(exc)}
+            self.tasks.update(tid, state="running", error=error)
+            return 200, {"ok": True}
+
+    def fix(self, tid) -> tuple[int, dict]:
+        return self._say(tid, ("conflict",), lambda t: (
+            f"Злиття в {t['base_branch']} дало конфлікт. Зроби rebase своєї гілки на свіжу {t['base_branch']}, "
+            f"розв'яжи конфлікти, перевір і знову виконай agent-board task review {t['id']} \"…\""))
+
+    def give_back(self, tid, text) -> tuple[int, dict]:
+        if not isinstance(text, str) or not text.strip() or len(text) > MAX_BODY:
+            return 400, {"error": f"напишіть коментар (до {MAX_BODY} символів)"}
+        return self._say(tid, ("review",), lambda t: text.strip())
+
+    def cancel(self, tid) -> tuple[int, dict]:
+        with self._lock:
+            try:
+                task = self._task(tid, *BUSY)
+            except TaskError as exc:
+                return 409, {"error": str(exc)}
+            self.stop(task["session_id"])
+            error = None
+            if task["worktree"] and Path(task["worktree"]).exists():
+                try:
+                    if wt.dirty(task["worktree"], untracked=True):
+                        error = f"worktree лишено: у ньому незакомічені зміни ({task['worktree']})"
+                    else:
+                        wt.remove(task["root"], task["worktree"])  # гілку лишаємо
+                except wt.GitError as exc:
+                    error = str(exc)
+            self.tasks.update(tid, state="cancelled", error=error)
+            return 200, {"ok": True}

@@ -9,7 +9,8 @@ from .attach import Viewer, Viewers, size_ok
 from .dictation import Dictation, DictationError
 from .live import LiveSession, read_live
 from .takeover import NeedsConfirm, Takeover
-from .terminal import PREFIX, SID_RE, TerminalError, Terminals, TerminalsFull
+from .tasks import MAX_BODY
+from .terminal import PREFIX, SID_RE, TerminalError, Terminals, TerminalsFull, clean_text
 
 log = logging.getLogger("agent_board")
 MAX_INPUT = 64 * 1024
@@ -107,6 +108,26 @@ class TermService:
                              "pids": [p for p in self.terminals.client_pids(name) if p not in own]}
         except TerminalError:
             return None
+
+    # ---------- для задач ----------
+    def stop_session(self, sid: str) -> None:
+        name = self._safe_running(sid)
+        if name:
+            self.terminals.stop(name)
+
+    def say(self, sid: str, cwd: str, text: str) -> None:
+        """Текст у розмову: у живий термінал дошки — вставкою, закриту розмову — продовжити з цим текстом
+        (`claude --resume <sid> "<текст>"`). TerminalError — якщо не вийшло (зокрема TerminalsFull)."""
+        text = clean_text(text).strip()
+        if not text or len(text) > MAX_BODY:
+            raise TerminalError(f"текст для агента: 1–{MAX_BODY} символів")
+        name = self._running(sid)
+        if name:
+            return self.terminals.paste(name, text)
+        if sid in read_live(self.sessions_dir):
+            raise TerminalError("розмова агента відкрита поза дошкою — напишіть їй там")
+        # аргумент з «-» claude прочитав би як ключ
+        self.terminals.start(sid, cwd, 120, 36, prompt=" " + text if text.startswith("-") else text)
 
     # ---------- POST ----------
     def post(self, path: str, body: dict) -> tuple[int, dict]:

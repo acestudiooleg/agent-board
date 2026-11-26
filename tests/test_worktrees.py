@@ -155,3 +155,15 @@ class WorktreesTest(unittest.TestCase):
         with self.assertRaises(wt.GitError):
             wt.create(str(self.repo), "task/1-x", str(self.path), "main")
         self.assertTrue(wt.branch_exists(str(self.repo), "task/1-x"), "чужу гілку не чіпаємо")
+
+    def test_hook_refusal_is_error(self):
+        wt.create(str(self.repo), "task/1-x", str(self.path), "main")
+        self.commit_in(self.path, "b.txt", "b\n")
+        hook = self.repo / ".git/hooks/pre-merge-commit"
+        hook.write_text("#!/bin/sh\necho хук не пустив >&2\nexit 1\n")
+        hook.chmod(0o755)
+        with self.assertRaises(wt.GitError) as ctx:
+            wt.merge(str(self.repo), "task/1-x", "main")
+        self.assertIn("хук не пустив", str(ctx.exception))
+        self.assertNotEqual(subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=self.repo).returncode, 0, "злиття скасовано")
+        self.assertFalse(wt.dirty(str(self.repo)))

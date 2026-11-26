@@ -91,8 +91,10 @@ def merge(root: str, branch: str, base: str) -> str:
         raise
     if r.returncode == 0:
         return "merged"
-    conflict = _git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0
-    _git(root, "merge", "--abort", check=False)
+    # конфлікт — лише коли є нерозв'язані файли; MERGE_HEAD без них лишає, наприклад, хук pre-merge-commit, що не пустив
+    conflict = bool(_git(root, "ls-files", "-u", check=False).stdout.strip())
+    if _git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0:
+        _git(root, "merge", "--abort", check=False)
     if conflict:
         return "conflict"
     raise GitError((r.stderr or r.stdout).strip() or "злиття не вдалося")

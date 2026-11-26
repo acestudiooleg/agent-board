@@ -20,7 +20,7 @@ from agent_board.server import make_handler
 from agent_board.store import Store
 from agent_board.system import proc_start
 from agent_board.term_api import TermService
-from agent_board.terminal import Terminals
+from agent_board.terminal import TerminalError, Terminals
 from tests.helpers import assistant, human, write_lines
 from tests.test_terminal import wait_for
 
@@ -111,6 +111,28 @@ class TermApiTest(unittest.TestCase):
         r = self.stream(data["key"])
         self.until(r, "ГОТОВО")
         return data["key"], r
+
+    def test_say_pastes_into_running_and_resumes_closed(self):
+        key, r = self.started()
+        self.service.say("aaa", self.tmp.name, "привіт агенту")
+        self.until(r, "E:привіт агенту:E")
+        self.service.stop_session("aaa")
+        self.assertEqual(self.terms.panes(), {})
+        self.service.stop_session("aaa")  # уже закрито — нічого не робить
+        prompts = []
+        self.terms.prompt_command = lambda sid, prompt, new: prompts.append((sid, prompt, new)) or ["bash", "-c", "sleep 30"]
+        self.service.say("aaa", self.tmp.name, "продовжуй")
+        self.service.stop_session("aaa")
+        self.service.say("aaa", self.tmp.name, "-p схоже на ключ\x1b")
+        self.assertEqual(prompts, [("aaa", "продовжуй", False), ("aaa", " -p схоже на ключ", False)])
+        with self.assertRaises(TerminalError):
+            self.service.say("aaa", self.tmp.name, "x" * 6001)
+        self.service.stop_session("aaa")
+        (self.root / "claude/sessions/1.json").write_text(json.dumps(
+            {"pid": os.getpid(), "sessionId": "aaa", "kind": "interactive", "status": "idle"}))
+        with self.assertRaises(TerminalError):  # розмова жива поза дошкою: другий claude на неї не запускаємо
+            self.service.say("aaa", self.tmp.name, "ще")
+        self.assertEqual(len(prompts), 2)
 
     def test_full_cycle(self):
         self.assertEqual(self.open(start=False), (409, {"error": "розмову закрито", "closed": True}))

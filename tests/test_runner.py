@@ -1,8 +1,10 @@
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
+from agent_board import worktrees as wt
 from agent_board.runner import Runner, agent_prompt, slug
 from agent_board.tasks import Tasks
 from tests.test_worktrees import git
@@ -37,7 +39,9 @@ class RunnerTest(unittest.TestCase):
         self.tasks = Tasks(self.tmp / "b.db")
         self.addCleanup(self.tasks.close)
         self.terms = FakeTerminals()
-        self.runner = Runner(self.tasks, self.terms, self.tmp / "worktrees")
+        self.stopped, self.said = [], []
+        self.runner = Runner(self.tasks, self.terms, self.tmp / "worktrees",
+                             stop=self.stopped.append, say=lambda sid, cwd, text: self.said.append((sid, cwd, text)))
 
     def branches(self):
         return git(self.repo, "branch", "--list", "task/*", "--format=%(refname:short)").split()
@@ -108,6 +112,11 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(result["started"], [a])
         self.assertIn(b, result["errors"])
         self.assertEqual((self.tasks.get(a)["worktree"], self.terms.started[0]["cwd"]), (None, str(plain)))
+        for state in ("review", "conflict"):
+            self.tasks.update(a, state=state)
+            self.assertIn(b, self.runner.run([b])["errors"], f"задача в «{state}» теж тримає теку")
+        self.tasks.update(a, state="done")
+        self.assertEqual(self.runner.run([b])["started"], [b])
 
     def test_prompt_mentions_rules(self):
         p = agent_prompt({"id": 7, "title": "T", "body": "B"}, git=True)
@@ -152,3 +161,145 @@ class RunnerTest(unittest.TestCase):
         status, d = runner.report({"action": "draft", "root": str(other), "title": "Пост"})
         self.assertEqual((status, self.tasks.get(d["id"])["project"]), (200, "blog"))
         self.assertEqual(runner.report({"action": "draft", "root": str(other / "sub"), "title": "x"})[0], 409, "лише корінь проєкту")
+
+    def started(self, title="Задача"):
+        t = self.tasks.add(str(self.repo), "shop", title)
+        self.runner.run([t["id"]])
+        return self.tasks.get(t["id"])
+
+    def finish(self, t, name="b.txt", text="b\n"):
+        Path(t["worktree"], name).write_text(text)
+        git(t["worktree"], "add", ".")
+        git(t["worktree"], "commit", "-qm", name)
+        self.runner.report({"id": t["id"], "action": "review", "text": "ok"})
+
+    def test_accept_merges_and_cleans(self):
+        t = self.started()
+        self.finish(t)
+        self.assertEqual(self.runner.accept(t["id"]), (200, {"ok": True, "result": "merged"}))
+        t2 = self.tasks.get(t["id"])
+        self.assertEqual((t2["state"], t2["error"]), ("done", None))
+        self.assertTrue((self.repo / "b.txt").exists())
+        self.assertFalse(Path(t["worktree"]).exists())
+        self.assertEqual(self.branches(), [], "злиту гілку прибрано")
+        self.assertEqual(self.stopped, [t["session_id"]])
+
+    def test_accept_merged_but_worktree_left(self):
+        t = self.started()
+        self.finish(t)
+        with mock.patch("agent_board.worktrees.remove", side_effect=wt.GitError("зайнято")):
+            self.assertEqual(self.runner.accept(t["id"]), (200, {"ok": True, "result": "merged"}))
+        t2 = self.tasks.get(t["id"])
+        self.assertEqual(t2["state"], "done")
+        self.assertIn("worktree не прибрано", t2["error"])
+
+    def test_accept_conflict_and_fix(self):
+        t = self.started()
+        self.finish(t, "a.txt", "із задачі\n")
+        (self.repo / "a.txt").write_text("з main\n")
+        git(self.repo, "commit", "-qam", "main")
+        self.assertEqual(self.runner.accept(t["id"])[1]["result"], "conflict")
+        self.assertEqual(self.tasks.get(t["id"])["state"], "conflict")
+        self.assertEqual(self.stopped, [], "агент лишається для виправлення")
+        self.assertEqual(self.runner.fix(t["id"]), (200, {"ok": True}))
+        self.assertEqual(self.tasks.get(t["id"])["state"], "running")
+        self.assertIn("rebase", self.said[-1][2])
+        self.assertEqual(self.said[-1][1], t["worktree"])
+        self.assertEqual(self.runner.fix(t["id"])[0], 409, "уже не конфлікт")
+
+    def test_accept_refusals_change_nothing(self):
+        t = self.started()
+        self.assertEqual(self.runner.accept(t["id"])[0], 409, "ще в роботі")
+        self.finish(t)
+        Path(t["worktree"], "a.txt").write_text("незакомічене\n")
+        code, data = self.runner.accept(t["id"])
+        self.assertEqual((code, self.tasks.get(t["id"])["state"]), (409, "review"))
+        self.assertIn("закоміт", data["error"])
+        git(t["worktree"], "checkout", "--", "a.txt")
+        Path(t["worktree"], "new.txt").write_text("невідстежуваний\n")
+        self.assertEqual(self.runner.accept(t["id"])[0], 409, "новий файл, який агент не додав у git")
+        self.assertEqual((self.tasks.get(t["id"])["state"], self.stopped), ("review", []))
+        self.assertEqual(self.runner.accept(999)[0], 409)
+        self.assertEqual(self.runner.accept("1")[0], 409)
+
+    def test_accept_main_checkout_gone(self):
+        t = self.started()
+        self.finish(t)
+        shutil.rmtree(self.repo / ".git")
+        code, data = self.runner.accept(t["id"])
+        self.assertEqual((code, self.tasks.get(t["id"])["state"]), (409, "review"))
+        self.assertIn("не git", data["error"])
+        shutil.rmtree(self.repo)
+        self.assertIn("немає", self.runner.accept(t["id"])[1]["error"])
+
+    def test_accept_hook_refusal_is_error_not_conflict(self):
+        t = self.started()
+        self.finish(t)
+        hook = self.repo / ".git/hooks/pre-merge-commit"
+        hook.write_text("#!/bin/sh\necho хук не пустив >&2\nexit 1\n")
+        hook.chmod(0o755)
+        code, data = self.runner.accept(t["id"])
+        self.assertEqual((code, self.tasks.get(t["id"])["state"]), (409, "review"))
+        self.assertIn("хук не пустив", data["error"])
+        self.assertFalse((self.repo / "b.txt").exists())
+
+    def test_accept_folder_without_git(self):
+        plain = self.tmp / "notes"
+        plain.mkdir()
+        t = self.tasks.add(str(plain), "notes", "a")
+        self.runner.run([t["id"]])
+        self.runner.report({"id": t["id"], "action": "review", "text": "ok"})
+        self.assertEqual(self.runner.accept(t["id"]), (200, {"ok": True, "result": "done"}))
+        self.assertEqual(self.tasks.get(t["id"])["state"], "done")
+
+    def test_return_with_comment(self):
+        t = self.started()
+        self.finish(t)
+        self.assertEqual(self.runner.give_back(t["id"], "  додай тест ")[0], 200)
+        self.assertEqual(self.tasks.get(t["id"])["state"], "running")
+        self.assertEqual(self.said[-1], (t["session_id"], t["worktree"], "додай тест"))
+        self.assertEqual(self.runner.give_back(t["id"], "ще")[0], 409, "уже в роботі")
+        self.tasks.update(t["id"], state="review")
+        for bad in ("", "   ", None, "x" * 6001):
+            self.assertEqual(self.runner.give_back(t["id"], bad)[0], 400, bad)
+
+    def test_return_when_terminal_fails_keeps_review(self):
+        from agent_board.terminal import TerminalsFull
+        t = self.started()
+        self.finish(t)
+        def full(*a):
+            raise TerminalsFull("уже відкрито 12")
+        self.runner.say = full
+        code, data = self.runner.give_back(t["id"], "додай тест")
+        self.assertEqual((code, self.tasks.get(t["id"])["state"]), (409, "review"))
+        self.assertIn("уже відкрито", data["error"])
+
+    def test_cancel(self):
+        t = self.started()
+        self.assertEqual(self.runner.cancel(t["id"])[0], 200)
+        t2 = self.tasks.get(t["id"])
+        self.assertEqual((t2["state"], t2["error"]), ("cancelled", None))
+        self.assertFalse(Path(t["worktree"]).exists(), "чистий worktree прибрано")
+        self.assertIn(t["branch"], self.branches(), "гілка лишилась")
+        self.assertEqual(self.stopped, [t["session_id"]])
+        self.assertEqual(self.runner.cancel(t["id"])[0], 409)
+
+    def test_cancel_keeps_dirty_worktree(self):
+        for change in ("a.txt", "new.txt"):  # змінений і невідстежуваний файл
+            t = self.started(change)
+            Path(t["worktree"], change).write_text("незакомічене\n")
+            self.assertEqual(self.runner.cancel(t["id"])[0], 200)
+            self.assertTrue(Path(t["worktree"]).exists(), change)
+            self.assertIn("незакомічені", self.tasks.get(t["id"])["error"])
+
+    def test_post_actions(self):
+        class B:
+            def scan(self): pass
+            def bump(self): pass
+        t = self.started()
+        self.finish(t)
+        self.assertEqual(self.runner.post("return", {"id": t["id"], "text": "ще тест"}, B())[0], 200)
+        self.runner.report({"id": t["id"], "action": "review", "text": "ok"})
+        self.assertEqual(self.runner.post("accept", {"id": t["id"]}, B()), (200, {"ok": True, "result": "merged"}))
+        self.assertEqual(self.runner.post("cancel", {"id": t["id"]}, B())[0], 409)
+        self.assertEqual(self.runner.post("fix", {"id": t["id"]}, B())[0], 409)
