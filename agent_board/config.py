@@ -19,6 +19,7 @@ SIMPLE_KEYS = (
     "summary_breaker_failures", "summary_breaker_seconds", "summary_timeout_seconds",
     "summary_command", "summary_exclude_families", "worktree_rules",
     "auto_title", "max_terminals", "close_archived_after", "dictation_model", "dictation_threads", "dictation_languages",
+    "allowed_hosts",
 )
 PATH_KEYS = ("claude_dir", "db_path", "haiku_cwd", "icon")
 DEFAULT_CLAUDE_DIR = Path.home() / ".claude"
@@ -60,6 +61,7 @@ class Config:
     dictation_model: str = "small"  # модель faster-whisper з локального кешу
     dictation_threads: int = 8
     dictation_languages: list[str] = field(default_factory=lambda: ["uk", "ru", "en"])  # між чим вибирає «авто»
+    allowed_hosts: list[str] = field(default_factory=list)  # ще дозволені Host (з портом, якщо не 443), напр. адреса tailscale serve; лише у вашому tailnet
     summary_command: list[str] = field(default_factory=lambda: list(SUMMARY_COMMAND))
     summary_exclude_families: list[str] = field(default_factory=list)
     summary_exclude_paths: list[str] = field(default_factory=list)

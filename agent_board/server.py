@@ -84,7 +84,7 @@ def make_handler(board: Board, cfg: Config, launcher=subprocess.Popen, terminato
 
         def _hosts(self) -> set[str]:
             port = self.server.server_address[1]
-            return {f"127.0.0.1:{port}", f"localhost:{port}"}
+            return {f"127.0.0.1:{port}", f"localhost:{port}", *cfg.allowed_hosts}
 
         def _guard(self, post: bool, want: str = "application/json") -> bool:
             """Захист від DNS rebinding і CSRF: лише наш Host, а POST — лише JSON з нашого Origin."""

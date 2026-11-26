@@ -3,6 +3,8 @@
 board_name = "Мої проєкти"
 icon = "assets/a-mark.svg"
 port = 8091
+# Ще дозволені адреси (Host з портом), напр. для tailscale serve без Funnel: доступ лише з вашого tailnet.
+# allowed_hosts = ["myhost.tailXXXX.ts.net:8443"]
 max_age_days = 14
 summary_quiet_seconds = 30
 summary_concurrency = 2
