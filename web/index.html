@@ -381,9 +381,9 @@ body.no-mic #term-mic,body.no-mic #term-lang{display:none}
   <div id="term-bar"><textarea id="term-text" rows="1" placeholder="Повідомлення для Claude…  Enter — надіслати, Shift+Enter — новий рядок"></textarea>
     <div><button id="term-file-btn" data-t="file" title="Прикласти фото, скриншот чи файл: він збережеться на сервері, а шлях додасться в повідомлення">📎</button>
       <input type="file" id="term-file" multiple hidden accept="image/*,.pdf,.txt,.md,.log,.json,.csv,.html,.zip">
-      <button id="term-mic" data-t="mic" title="Ctrl+Пробіл — почати й закінчити">🎤 Диктувати</button>
-      <select id="term-lang" title="Мова диктування"><option value="auto">авто</option><option value="uk">українська</option><option value="ru">російська</option></select>
-      <button class="primary" data-t="send">Надіслати</button><button id="term-stop" data-t="stop" title="Завершити Claude в цій картці">⏹ Завершити</button></div></div></div></aside>
+      <button id="term-mic" data-t="mic" title="Диктувати (Ctrl+Пробіл — почати й закінчити)" aria-label="Диктувати">🎤<span class="lbl"> Диктувати</span></button>
+      <select id="term-lang" title="Мова диктування"><option value="auto">авто</option><option value="uk">укр</option><option value="ru">рос</option></select>
+      <button class="primary" data-t="send">Надіслати</button><button id="term-stop" data-t="stop" title="Завершити Claude в цій картці" aria-label="Завершити">⏹<span class="lbl"> Завершити</span></button></div></div></div></aside>
 <div id="toast"></div>
 <script>
 function sessionTab() { try { return sessionStorage.getItem("agent-board-tab") || "report"; } catch (e) { return "report"; } }

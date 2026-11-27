@@ -269,7 +269,8 @@ window.Term = (() => {
   try { lang.value = localStorage.getItem("agent-board-lang") || "auto"; } catch (e) {}
   if (!lang.value) lang.value = "auto";
   lang.addEventListener("change", () => { try { localStorage.setItem("agent-board-lang", lang.value); } catch (e) {} });
-  function micLabel(text, cls) { const b = $("term-mic"); b.textContent = text; b.className = cls || ""; b.disabled = cls === "wait"; }
+  // Значок видно завжди, підпис — лише там, де є місце (на телефоні його ховає mobile.css).
+  function micLabel(icon, text, cls) { const b = $("term-mic"); b.innerHTML = `${icon}<span class="lbl"> ${text}</span>`; b.className = cls || ""; b.disabled = cls === "wait"; }
   async function mic() {
     if (recBusy) return;
     if (rec) return finish();
@@ -285,8 +286,8 @@ window.Term = (() => {
       rec = {ctx, stream, chunks: [], n: 0, id: card?.id, timer: 0};
       node.port.onmessage = e => { if (rec && rec.n < MAX_SECONDS * RATE) { rec.chunks.push(e.data); rec.n += e.data.length; } };
       src.connect(node);
-      rec.timer = setInterval(() => { const s = Math.floor(rec.n / RATE); micLabel("⏺ " + s + " с", "rec"); if (s >= MAX_SECONDS) finish(); }, 250);
-      micLabel("⏺ 0 с", "rec");
+      rec.timer = setInterval(() => { const s = Math.floor(rec.n / RATE); micLabel("⏺ " + s, "с", "rec"); if (s >= MAX_SECONDS) finish(); }, 250);
+      micLabel("⏺ 0", "с", "rec");
     } catch (e) {
       stream?.getTracks().forEach(t => t.stop()); ctx?.close(); rec = null;
       toast(e.name === "NotAllowedError" ? "Мікрофон заборонено: натисніть значок ліворуч від адреси або в меню вікна й дозвольте мікрофон"
@@ -303,7 +304,7 @@ window.Term = (() => {
     try {
       if (at < RATE * 0.3) toast("Запис надто короткий");
       else {
-        micLabel("… розпізнаю", "wait");
+        micLabel("…", "розпізнаю", "wait");
         const res = await fetch("/api/dictate?lang=" + lang.value, {method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: pcm});
         const d = await res.json();
         if (!res.ok) toast(d.error || "Не розпізнано");
@@ -311,7 +312,7 @@ window.Term = (() => {
         else insert(r.id, d.text);
       }
     } catch (e) { toast("Диктування: " + e.message); }
-    recBusy = false; micLabel("🎤 Диктувати");
+    recBusy = false; micLabel("🎤", "Диктувати");
   }
   function insert(id, text) {
     if (card?.id !== id) { drafts[id] = ((drafts[id] || "").trimEnd() + " " + text).trim(); return toast("Текст — у полі тієї картки, де ви диктували"); }
