@@ -79,6 +79,21 @@ class TaskApiTest(unittest.TestCase):
         self.assertEqual(self.post("/api/tasks", {"action": "edit", "id": t["id"], "title": "b"})[0], 400)
         self.assertEqual(self.board.tasks.get(t["id"])["title"], "a")
 
+    def test_move_to_other_project(self):
+        other = self.root / "server/blog"
+        other.mkdir(parents=True)
+        self.board.save_project(str(other), "blog")
+        self.assertEqual(board_payload(self.board)["task_projects"], ["blog", "shop"])
+        t = self.post("/api/tasks", {"action": "add", "project": "shop", "title": "a"})[1]
+        status, moved = self.post("/api/tasks", {"action": "move", "id": t["id"], "project": "blog"})
+        self.assertEqual((status, moved["project"], moved["root"], moved["state"]), (200, "blog", str(other), "todo"))
+        self.assertEqual(self.post("/api/tasks", {"action": "move", "id": t["id"], "project": "nope"})[0], 400)
+        self.board.tasks.update(t["id"], state="draft")
+        self.assertEqual(self.post("/api/tasks", {"action": "move", "id": t["id"], "project": "shop"})[1]["state"], "draft")
+        self.board.tasks.update(t["id"], state="running")
+        self.assertEqual(self.post("/api/tasks", {"action": "move", "id": t["id"], "project": "blog"})[0], 400)
+        self.assertEqual(self.board.tasks.get(t["id"])["project"], "shop")
+
     def test_worktree_card_is_not_the_root(self):
         wt = self.root / "server/shop-wt"
         wt.mkdir(parents=True)

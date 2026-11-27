@@ -41,7 +41,7 @@ def board_payload(board: Board) -> dict:
     version, cards = board.snapshot()
     return {"version": version, "build": BUILD, "jump": system.can_open_window(), "editor": bool(editor.command()), "dictation": bool(board.term and board.term.dictation.available),
             "terminals": {"open": board.term.open_count, "max": board.term.terminals.max_terminals} if board.term else None, "board": board.cfg.board_name, "planet": board.cfg.planet, "cards": cards,
-            "tasks": board.tasks.list(board.cfg.max_age_days), "composers": board.tasks.composers(),
+            "tasks": board.tasks.list(board.cfg.max_age_days), "composers": board.tasks.composers(), "task_projects": board.task_projects(),
             "haiku": board.summary_status()}
 
 
@@ -304,7 +304,7 @@ def make_handler(board: Board, cfg: Config, launcher=subprocess.Popen, terminato
             self._launch(system.open_url_argv(url))
 
         def _tasks(self, body: dict):
-            """Ваші зміни задач: add / edit / delete / confirm."""
+            """Ваші зміни задач: add / edit / move / delete / confirm."""
             action, tid = body.get("action"), body.get("id")
             try:
                 if action == "add":
@@ -325,6 +325,11 @@ def make_handler(board: Board, cfg: Config, launcher=subprocess.Popen, terminato
                     if not task or task["state"] != "draft":
                         return self._json(400, {"error": "це не чернетка"})
                     task = board.tasks.update(tid, state="todo")
+                elif action == "move":
+                    folder = board.project_root(body.get("project"))
+                    if not folder:
+                        return self._json(400, {"error": "невідомий проєкт або тека — додайте її в «Проєкти»"})
+                    task = board.tasks.move(tid, folder["path"], folder["project"])
                 elif action == "delete":
                     board.tasks.delete(tid)
                     task = None

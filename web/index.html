@@ -61,6 +61,7 @@ body.panel-open main{grid-template-columns:minmax(0,1fr)}body.panel-open #tasks{
 .task .te-title,.task .te-body{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line-hi);background:rgba(8,20,40,.75);color:var(--ink)}
 .tacts button.danger{border-color:#ff5c8a;color:#ffb3c7}
 .tacts,.trun{display:flex;flex-wrap:wrap;gap:6px}.trun{margin-top:10px}
+.tmove{display:flex;gap:6px;align-items:center}.tmove select{font:inherit;padding:5px 8px;border-radius:8px;border:1px solid var(--line-hi);background:rgba(8,20,40,.75);color:var(--ink)}
 body.panel-open main{margin-right:var(--panel-w)}
 #room{min-width:0;zoom:var(--fz-board,1)}
 #panel-body{zoom:var(--fz-panel,1)}
@@ -818,7 +819,7 @@ document.addEventListener("keydown", e => {
 function maybeReload() {
   if (S.stale && !S.fresh && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) && (!window.Term || Term.idle())) location.reload();
 }
-function apply(d) { S.stale = !!S.build && d.build !== S.build; S.build ??= d.build; maybeReload(); S.dictation = !!d.dictation; document.body.classList.toggle("no-mic", !S.dictation); document.body.classList.toggle("no-jump", d.jump === false); document.body.classList.toggle("no-editor", !d.editor); S.cards = d.cards; S.tasks = d.tasks || []; S.composers = d.composers || {}; S.terminals = d.terminals; S.haiku = d.haiku; S.board = d.board || S.board; document.documentElement.classList.toggle("planet-mars", d.planet === "mars"); render();
+function apply(d) { S.stale = !!S.build && d.build !== S.build; S.build ??= d.build; maybeReload(); S.dictation = !!d.dictation; document.body.classList.toggle("no-mic", !S.dictation); document.body.classList.toggle("no-jump", d.jump === false); document.body.classList.toggle("no-editor", !d.editor); S.cards = d.cards; S.tasks = d.tasks || []; S.composers = d.composers || {}; S.taskProjects = d.task_projects || []; S.terminals = d.terminals; S.haiku = d.haiku; S.board = d.board || S.board; document.documentElement.classList.toggle("planet-mars", d.planet === "mars"); render();
   // Лічильники панелі «Проєкти» оновлюємо разом із дошкою, але не посеред введення у формі.
   if (S.view === "projects" && !document.activeElement?.matches("input")) loadProjects(); }
 fetch("/api/board").then(r => r.json()).then(apply);

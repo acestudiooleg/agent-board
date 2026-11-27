@@ -35,13 +35,20 @@ window.Tasks = (() => {
     }[t.state];
     const editable = ["draft", "todo"].includes(t.state);
     return `<div class="td">
-      ${editable ? `<input class="te-title" value="${esc(d.title ?? t.title)}" maxlength="300"><textarea class="te-body" rows="4" placeholder="Опис: що зробити, як перевірити">${esc(d.body ?? t.body)}</textarea>${btn("save", "Зберегти")}`
+      ${editable ? `<input class="te-title" value="${esc(d.title ?? t.title)}" maxlength="300"><textarea class="te-body" rows="4" placeholder="Опис: що зробити, як перевірити">${esc(d.body ?? t.body)}</textarea>${btn("save", "Зберегти")}${moveTo(t)}`
                  : (t.body ? `<div class="md">${md(t.body)}</div>` : "")}
       ${t.report ? `<h3>Звіт агента</h3><div class="md">${md(t.report)}</div>` : ""}
       ${returning === t.id && t.state === "review" ? `<textarea class="te-comment te-body" rows="3" placeholder="Що виправити">${esc(d.comment ?? "")}</textarea>` : ""}
       ${t.error ? `<p class="warn">⚠️ ${esc(t.error)}</p>` : ""}
       ${t.branch ? `<div class="raw">${esc(t.branch)}</div>` : ""}
       <div class="tacts">${acts}</div></div>`;
+  }
+
+  // Перенесення в інший проєкт: лише задача, яку ще не запускали.
+  function moveTo(t) {
+    const other = (window.S.taskProjects || []).filter(p => p !== t.project);
+    if (!other.length) return "";
+    return `<div class="tmove"><select class="te-move" title="Інший проєкт">${other.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join("")}</select><button data-tact="move" data-id="${t.id}">→ Перенести в проєкт</button></div>`;
   }
 
   function html(S) {
@@ -69,6 +76,13 @@ window.Tasks = (() => {
       const r = await post("/api/tasks", {action: "edit", id, title: box.querySelector(".te-title").value, body: box.querySelector(".te-body").value});
       if (!r.error) delete drafts[id];
       return r.error ? toast(r.error) : toast("Збережено");
+    }
+    if (a === "move") {
+      const project = el.closest(".task").querySelector(".te-move").value;
+      const r = await post("/api/tasks", {action: "move", id, project});
+      if (r.error) return toast(r.error);
+      open = null;
+      return toast(`Перенесено в «${project}»`);
     }
     if (a === "confirm-all") {
       for (const t of S.tasks.filter(t => t.state === "draft" && (!S.project || t.project === S.project))) {

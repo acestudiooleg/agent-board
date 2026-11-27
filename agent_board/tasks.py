@@ -68,6 +68,17 @@ class Tasks:
                 raise TaskError("немає такої задачі")
             return self._row(task_id)
 
+    def move(self, task_id: int, root: str, project: str) -> dict:
+        """До іншого проєкту — лише задача, яку ще не запускали: у задачі в роботі вже є гілка й worktree старого репозиторію."""
+        with self._lock, self._db:
+            row = self._row(task_id)
+            if not row:
+                raise TaskError("немає такої задачі")
+            if row["state"] not in ("draft", "todo"):
+                raise TaskError("перенести можна лише задачу, яку ще не запускали")
+            self._db.execute("UPDATE tasks SET root = ?, project = ?, updated = ? WHERE id = ?", (root, project, time.time(), task_id))
+            return self._row(task_id)
+
     def delete(self, task_id: int) -> None:
         with self._lock, self._db:
             row = self._row(task_id)

@@ -332,6 +332,12 @@ class Board:
             return None
         return {"path": max(roots, key=lambda c: c["last_activity"])["project_root"], "project": name}
 
+    def task_projects(self) -> list[str]:
+        """Проєкти, куди можна додати чи перенести задачу: ті самі, що знаходить project_root."""
+        names = {n for p, n in self.store.projects() if Path(p).is_dir()}
+        names |= {c["project"] for c in self.snapshot()[1] if c["project_root"] and Path(c["project_root"]).is_dir()}
+        return sorted(names)
+
     def project_at(self, path) -> str | None:
         """Назва проєкту, корінь якого саме ця тека (ваш проєкт або корінь картки); тека всередині чи worktree — None."""
         if not isinstance(path, str) or not path.startswith("/"):
