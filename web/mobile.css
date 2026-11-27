@@ -1,7 +1,7 @@
 /* Телефон: одна колонка карток, меню ☰, панель картки на весь екран, ряд клавіш для термінала.
    Умови ті самі, що й у PHONE (index.html): вузький екран або телефон, повернутий горизонтально.
    Поза цими умовами елементи з mobile.js приховані, а комп'ютерна розкладка не змінюється. */
-#m-bar,#m-more,#term-bar > #m-keys{display:none}
+#m-bar,#m-more,#term-bar > #m-keys,#m-grip{display:none}
 
 @media (max-width:700px), (pointer:coarse) and (max-height:500px) and (orientation:landscape){
   html,body{overflow-x:hidden}
@@ -107,6 +107,14 @@
   #term-mic.rec,#term-mic.wait{width:auto;padding:0 8px;font-size:14px}
   #term-lang{min-height:40px;width:64px;padding:4px 2px 4px 6px}
   #term-bar > div:not(#m-keys) > [data-t=send]{flex:1 1 auto;min-width:0;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* Нижня панель (клавіші, поле, кнопки) згорнута, поки її не витягнули за плашку: термінал — на весь екран */
+  #m-grip{display:flex;flex:none;align-items:center;justify-content:center;height:24px;border-top:1px solid var(--line);cursor:pointer;
+    touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+  #m-grip i{width:44px;height:5px;border-radius:3px;background:var(--line-hi);transition:background .15s}
+  #m-grip:active i{background:var(--cyan)}
+  body:not(.m-bar-open) #m-grip{height:calc(24px + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px);box-sizing:border-box}
+  body:not(.m-bar-open) #term-bar{display:none}
+  #term-bar{border-top:0}
   /* Усі клавіші видно одразу: сітка без прокрутки, на вузькому екрані — два рядки по 8 */
   #term-bar > #m-keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}
   #m-keys button{min-width:0;height:38px;min-height:38px;padding:0;font:clamp(10px,3.1vw,13px) "JetBrains Mono",monospace;letter-spacing:-.03em;white-space:nowrap;overflow:hidden;user-select:none;-webkit-user-select:none}
@@ -127,6 +135,7 @@
 @media (max-width:700px), (pointer:coarse) and (max-height:500px) and (orientation:landscape){
   html.flat body.m-menu-open #hdr-tools,html.flat #m-more{background:var(--t-bg2);border-color:var(--t-line-hi);border-radius:6px}
   html.flat #m-bar{background:var(--t-bg2);border-color:var(--t-line)}
+  html.flat #m-grip{border-top-color:var(--t-line)}html.flat #m-grip i{background:var(--t-line-hi)}html.flat #m-grip:active i{background:var(--t-accent)}
   html.flat #m-bar .m-ttl{color:var(--t-accent);font-family:var(--mono)}
   html.flat #m-bar .m-seg{border-color:var(--t-line-hi);border-radius:4px}
   html.flat #m-bar .m-seg button + button{border-left-color:var(--t-line-hi)}

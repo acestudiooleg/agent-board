@@ -9,6 +9,13 @@ window.Mobile = (() => {
   more.innerHTML = `<div id="m-more-x" class="m-x"></div>`;
   panel.prepend(bar, more);
   $("term-bar").prepend(keys);
+  // Плашка-ручка над нижньою панеллю термінала: свайп угору — відкрити, вниз — сховати, дотик — перемкнути.
+  const grip = document.createElement("div");
+  grip.id = "m-grip";
+  grip.setAttribute("role", "button");
+  grip.setAttribute("aria-controls", "term-bar");
+  grip.innerHTML = `<i></i>`;
+  $("term-bar").before(grip);
 
   // ---------- ряд клавіш, яких бракує клавіатурі телефона ----------
   // Зліва направо — за тим, як часто їх тиснуть: Enter і Esc найчастіше, далі вибір у меню Claude.
@@ -18,6 +25,31 @@ window.Mobile = (() => {
   // Не забираємо фокус: інакше клавіатура телефона сховається або, навпаки, відкриється.
   for (const t of ["pointerdown", "mousedown"]) keys.addEventListener(t, e => { if (e.target.closest("[data-key]")) e.preventDefault(); });
   keys.addEventListener("click", e => { const b = e.target.closest("[data-key]"); if (b && window.Term) Term.press(KEYS[+b.dataset.key][1]); });
+
+  // ---------- нижня панель термінала (клавіші, поле, диктування) згортається ----------
+  // Типово закрита: термінал на весь екран, плашку видно завжди.
+  function setBar(on) {
+    body.classList.toggle("m-bar-open", on);
+    grip.setAttribute("aria-expanded", String(on));
+    grip.title = on ? "Сховати панель введення (свайп униз)" : "Показати панель введення (свайп угору)";
+    grip.setAttribute("aria-label", grip.title);
+    if (!on && $("term-bar").contains(document.activeElement)) document.activeElement.blur();  // закрити й клавіатуру телефона
+  }
+  setBar(false);
+  const SWIPE = 20;
+  let gy = null;
+  grip.addEventListener("touchstart", e => { gy = e.touches.length === 1 ? e.touches[0].clientY : null; }, {passive: true});
+  grip.addEventListener("touchmove", e => { if (gy !== null) e.preventDefault(); }, {passive: false});  // сторінка не гортається й не оновлюється
+  grip.addEventListener("touchend", e => {
+    if (gy === null) return;
+    const dy = e.changedTouches[0].clientY - gy;
+    gy = null;
+    e.preventDefault();  // без «кліку» після дотику
+    const open = body.classList.contains("m-bar-open");
+    setBar(dy < -SWIPE ? true : dy > SWIPE ? false : !open);
+  }, {passive: false});
+  grip.addEventListener("touchcancel", () => { gy = null; }, {passive: true});
+  grip.addEventListener("click", () => setBar(!body.classList.contains("m-bar-open")));  // миша, стилус, клавіатура
 
   // ---------- меню ☰ і «⋯» ----------
   const setMenu = on => body.classList.toggle("m-menu-open", on);
@@ -84,7 +116,7 @@ window.Mobile = (() => {
     if (e.touches.length !== 1 || !PHONE.matches) return;
     const t = e.touches[0], el = e.target;
     const wide = el.closest?.("pre, table, .tbl, code");
-    const own = el.closest?.("input, textarea, select, #m-keys, #m-more, #hdr-tools") || (wide && wide.scrollWidth > wide.clientWidth + 1);
+    const own = el.closest?.("input, textarea, select, #m-keys, #m-more, #hdr-tools, #m-grip") || (wide && wide.scrollWidth > wide.clientWidth + 1);
     g = {x: t.clientX, y: t.clientY, edge: t.clientX <= EDGE, own: !!own, inPanel: !!el.closest?.("#panel")};
   }, {passive: true});
   document.addEventListener("touchend", e => {
@@ -121,6 +153,6 @@ window.Mobile = (() => {
   const placeholder = () => { text.placeholder = PHONE.matches ? "Повідомлення для Claude…" : hint; };
   try { PHONE.addEventListener("change", placeholder); } catch (e) {}
   placeholder(); fitViewport();
-  return {render};
+  return {render, setBar};
 })();
 render();
