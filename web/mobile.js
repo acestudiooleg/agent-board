@@ -12,8 +12,8 @@ window.Mobile = (() => {
 
   // ---------- ряд клавіш, яких бракує клавіатурі телефона ----------
   const KEYS = [["Esc", "\x1b"], ["Tab", "\t"], ["⇧Tab", "\x1b[Z"], ["↑", "\x1b[A"], ["↓", "\x1b[B"], ["←", "\x1b[D"], ["→", "\x1b[C"],
-    ["Enter", "\r"], ["1", "1"], ["2", "2"], ["3", "3"], ["y", "y"], ["n", "n"], ["Ctrl+C", "\x03"], ["PgUp", "\x1b[5~"], ["PgDn", "\x1b[6~"]];
-  keys.innerHTML = KEYS.map(([label], i) => `<button type="button" tabindex="-1" data-key="${i}">${label}</button>`).join("");
+    ["Enter", "\r"], ["1", "1"], ["2", "2"], ["3", "3"], ["y", "y"], ["n", "n"], ["^C", "\x03", "Ctrl+C — перервати"], ["PgUp", "\x1b[5~"], ["PgDn", "\x1b[6~"]];
+  keys.innerHTML = KEYS.map(([label, , title], i) => `<button type="button" tabindex="-1" data-key="${i}"${title ? ` title="${title}" aria-label="${title}"` : ""}>${label}</button>`).join("");
   // Не забираємо фокус: інакше клавіатура телефона сховається або, навпаки, відкриється.
   for (const t of ["pointerdown", "mousedown"]) keys.addEventListener(t, e => { if (e.target.closest("[data-key]")) e.preventDefault(); });
   keys.addEventListener("click", e => { const b = e.target.closest("[data-key]"); if (b && window.Term) Term.press(KEYS[+b.dataset.key][1]); });
