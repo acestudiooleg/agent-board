@@ -41,46 +41,100 @@ window.Term = (() => {
     new ResizeObserver(() => { clearTimeout(resizeTimer); resizeTimer = setTimeout(doFit, 80); }).observe($("term-screen"));
   }
   // Прокрутка пальцем. Екран тримає tmux (з мишею), тож свайп стає колесом миші, як на комп'ютері:
-  // tmux гортає свою історію або віддає колесо самому Claude. Без миші гортаємо буфер xterm.
+  // tmux гортає свою історію або віддає колесо самому Claude. Скільки рядків дає одне колесо, наперед невідомо
+  // (tmux — 5, Claude — залежно від швидкості), тому міряємо: порівнюємо екран до й після і досилаємо колеса,
+  // доки текст не зсунеться рівно на стільки рядків, на скільки зсунувся палець.
   let scrolled = false;  // гортали вгору: клавіша з ряду кнопок спершу поверне екран донизу
-  function wheel(up) {
-    if (term.modes.mouseTrackingMode === "none") return term.scrollLines(up ? -3 : 3);
+  function wheel(up, n) {
     if (up) scrolled = true;
-    send(`\x1b[<${up ? 64 : 65};${Math.ceil(term.cols / 2)};${Math.ceil(term.rows / 2)}M`);
+    const one = `\x1b[<${up ? 64 : 65};${Math.ceil(term.cols / 2)};${Math.ceil(term.rows / 2)}M`;
+    send(one.repeat(n));
+  }
+  function viewLines() {
+    const b = term.buffer.active, out = [];
+    for (let i = 0; i < term.rows; i++) out.push(b.getLine(b.viewportY + i)?.translateToString(true) || "");
+    return out;
+  }
+  // На скільки рядків зсунувся текст: > 0 — вниз (ми гортаємо до старішого), null — не впізнати.
+  // Рядки, що стоять на місці (поле вводу й рядок стану Claude), не рахуються.
+  function shiftOf(a, b) {
+    const R = a.length;
+    let best = 0, score = 1;
+    for (let k = 1; k < R; k++) for (const sh of [k, -k]) {
+      let m = 0;
+      for (let i = Math.max(0, -sh); i < Math.min(R, R - sh); i++) if (a[i].trim() && a[i] === b[i + sh] && a[i] !== b[i]) m++;
+      if (m > score) { score = m; best = sh; }
+    }
+    if (best) return best;
+    return a.every((l, i) => l === b[i]) ? 0 : null;
+  }
+  const sc = {target: 0, done: 0, per: 3, busy: false, stuck: 0};
+  function pump() {
+    if (sc.busy || !key) return;
+    const want = sc.target - sc.done, up = want > 0;
+    if (Math.abs(want) < Math.max(1, sc.per / 2) || sc.stuck >= 2) return;
+    if (term.modes.mouseTrackingMode === "none") {  // без миші — це історія самого xterm
+      const n = Math.trunc(want); term.scrollLines(-n); sc.done += n; return;
+    }
+    const n = Math.max(1, Math.min(15, Math.round(Math.abs(want) / sc.per)));
+    const before = viewLines();
+    sc.busy = true;
+    let quiet = 0;
+    const finish = () => {
+      if (!sc.busy) return;
+      sub.dispose(); clearTimeout(quiet); clearTimeout(limit); sc.busy = false;
+      let k = shiftOf(before, viewLines());
+      if (k === null) k = (up ? 1 : -1) * n * sc.per;  // зсув більший за екран — вважаємо, що як і раніше
+      if (k === 0 || (k > 0) !== up) sc.stuck++;        // кінець історії: далі не шлемо
+      else { sc.stuck = 0; sc.done += k; sc.per = Math.min(20, Math.max(1, (sc.per + Math.abs(k) / n) / 2)); }
+      pump();
+    };
+    const sub = term.onWriteParsed(() => { clearTimeout(quiet); quiet = setTimeout(finish, 30); });
+    const limit = setTimeout(finish, 500);
+    wheel(up, n);
   }
   function touchScroll(el) {
     // Напрямок визначає перший рух пальця: вертикальний — прокрутка тут, горизонтальний — жест панелі (mobile.js).
-    let x = 0, y = 0, acc = 0, axis = null, v = 0, t = 0, fling = 0;
-    const step = () => 3 * el.clientHeight / Math.max(term.rows, 1);  // одне колесо — приблизно три рядки під пальцем
-    const pull = d => { acc += d; const s = step(); while (Math.abs(acc) >= s) { wheel(acc > 0); acc -= Math.sign(acc) * s; } };
+    // Кожен рух пальця блокуємо одразу (і touch-action: none у стилях): інакше Chrome на Android забирає жест собі
+    // й перестає слати події — тоді прокрутка зупинялась після пари рядків.
+    let x = 0, y = 0, axis = null, v = 0, t = 0, fling = 0;
+    const lineH = () => el.clientHeight / Math.max(term.rows, 1);
     el.addEventListener("touchstart", e => {
       cancelAnimationFrame(fling);
       axis = null;
       if (e.touches.length !== 1) return;
-      x = e.touches[0].clientX; y = e.touches[0].clientY; acc = 0; v = 0; t = performance.now();
+      x = e.touches[0].clientX; y = e.touches[0].clientY; v = 0; t = performance.now();
+      sc.target = sc.done = 0; sc.stuck = 0;
     }, {capture: true, passive: true});
     el.addEventListener("touchmove", e => {
+      e.preventDefault();
       if (e.touches.length !== 1) return;
       const nx = e.touches[0].clientX, ny = e.touches[0].clientY, d = ny - y;
       if (!axis) {
         if (Math.max(Math.abs(nx - x), Math.abs(d)) < 8) return;
         axis = Math.abs(nx - x) > Math.abs(d) ? "x" : "y";
       }
-      e.preventDefault();  // ні сторінка, ні xterm не гортають самі
       if (axis !== "y" || !key) return;
       e.stopPropagation();
       const now = performance.now();
       v = 0.8 * (d / Math.max(now - t, 1)) + 0.2 * v; t = now; y = ny;
-      pull(d);
+      sc.target += d / lineH();
+      pump();
     }, {capture: true, passive: false});
     el.addEventListener("touchend", e => {
       if (axis !== "y") { axis = null; return; }  // горизонтальний свайп дійде до жестів панелі
       axis = null; e.stopPropagation();
       if (performance.now() - t > 80 || Math.abs(v) < 0.3) return;  // палець зупинився — без інерції
       let last = performance.now();
-      const run = now => { const dt = now - last; last = now; pull(v * dt); v *= Math.pow(0.995, dt); if (Math.abs(v) > 0.05 && key) fling = requestAnimationFrame(run); };
+      const run = now => {
+        const dt = now - last; last = now;
+        sc.target += v * dt / lineH(); pump();
+        v *= Math.pow(0.996, dt);
+        if (Math.abs(v) > 0.05 && key && sc.stuck < 2) fling = requestAnimationFrame(run);
+      };
       fling = requestAnimationFrame(run);
     }, {capture: true});
+    el.addEventListener("touchcancel", () => { axis = null; }, {capture: true, passive: true});
   }
   const bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   const fontSize = () => Math.round((PHONE.matches ? 12 : 14) * font.term / 100);  // на телефоні — трохи дрібніший

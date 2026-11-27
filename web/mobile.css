@@ -92,7 +92,10 @@
   body.m-card [data-t=full]{display:none}
 
   /* ---------- термінал: ряд клавіш, компактне поле введення ---------- */
-  #term-screen{inset:6px max(8px,env(safe-area-inset-right,0px)) 2px max(12px,env(safe-area-inset-left,0px))}
+  /* Рядки xterm перемальовуються під пальцем: дотик, що почався на рядку, губиться разом із ним.
+     Тож палець чіпляється за нерухомий екран xterm, а не за рядок. */
+  #term-screen .xterm-rows{pointer-events:none}
+  #term-screen{touch-action:none;inset:6px max(8px,env(safe-area-inset-right,0px)) 2px max(12px,env(safe-area-inset-left,0px))}
   #term-bar{padding:6px max(12px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));gap:6px}
   #term-bar > div:not(#m-keys){flex-wrap:nowrap}
   #term-text{font-size:max(16px,calc(14px*var(--fz-term,1)));padding:8px 10px}
