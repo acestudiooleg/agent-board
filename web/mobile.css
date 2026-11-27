@@ -62,8 +62,8 @@
   body.panel-open{overflow:hidden}
   #panel{width:100vw;top:var(--vvt,0px);height:var(--vvh,100dvh);border-left:none}
   html #panel,html.theme-deep #panel{border-left:none}
-  #panel-body{padding:14px 14px 40px;overflow-x:hidden;overscroll-behavior:contain}
-  #panel-body > .top:first-child{top:-14px;margin:-14px -14px 0;padding:8px 8px 8px 14px;align-items:center}
+  #panel-body{padding:14px max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px));overflow-x:hidden;overscroll-behavior:contain}
+  #panel-body > .top:first-child{top:-14px;margin:-14px -16px 0;padding:8px 8px 8px 16px;align-items:center}
   #panel-body .top b{font-size:17px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #panel-body .fz{flex-wrap:nowrap}
   /* Картка: верхня смуга «← назва Звіт|Термінал ⋯»; рядок вкладок і заголовок звіту — лише на комп'ютері */
@@ -92,8 +92,8 @@
   body.m-card [data-t=full]{display:none}
 
   /* ---------- термінал: ряд клавіш, компактне поле введення ---------- */
-  #term-screen{inset:4px 2px 2px 6px}
-  #term-bar{padding:6px 8px calc(8px + env(safe-area-inset-bottom,0px));gap:6px}
+  #term-screen{inset:6px max(8px,env(safe-area-inset-right,0px)) 2px max(12px,env(safe-area-inset-left,0px))}
+  #term-bar{padding:6px max(12px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));gap:6px}
   #term-bar > div:not(#m-keys){flex-wrap:nowrap}
   #term-text{font-size:max(16px,calc(14px*var(--fz-term,1)));padding:8px 10px}
   #term-lang{min-height:40px;max-width:96px}
