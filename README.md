@@ -38,6 +38,8 @@
 
 `config.toml` (у git не потрапляє, зразок — `config.example.toml`): назва й значок дошки, `claude_dir`, порт, родини проєктів, теки без git, `summary_exclude_families` / `summary_exclude_paths`, ліміти Haiku, `planet` (`ringed` / `mars`). Локальні файли (наприклад, чужі логотипи для значка) — у `assets/local/`, теж поза git.
 
+Робоча дошка лише для Tailscale (`tailnet_only = true`, див. `config.work.example.toml`): слухає `127.0.0.1` і адресу tailnet у `host`, lan (`0.0.0.0`, LAN-адреса) на старті відхиляється, без токена з `access_token_file` не запускається. Вхід — один раз через `http://<tailnet-адреса>:<порт>/?token=…`, далі cookie; неправильний токен дає 401.
+
 ## Тести
 
     python3 -m unittest discover -s tests -v

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from agent_board.config import Config, load_config
+from agent_board.config import Config, ConfigError, load_config
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -81,6 +81,56 @@ class LoadConfigTest(unittest.TestCase):
             cfg = load_config(path)
         self.assertEqual((cfg.max_terminals, cfg.close_archived_after), (20, 0))
         self.assertEqual((Config().max_terminals, Config().close_archived_after), (12, 300))
+
+
+TOKEN = "Zq3-robochyi_token_0123456789"
+
+
+class TailnetConfigTest(unittest.TestCase):
+    """Робоча дошка: лише Tailscale, з окремим токеном; lan відхиляється на старті."""
+
+    def write(self, tmp: str, board: str, token: str | None = TOKEN) -> Path:
+        root = Path(tmp)
+        if token is not None:
+            (root / "work.token").write_text(token + "\n", encoding="utf-8")
+        path = root / "config.work.toml"
+        path.write_text(f"[board]\nport = 8092\nclaude_dir = \"~/.claude-work\"\nsummary_enabled = false\n{board}\n", encoding="utf-8")
+        return path
+
+    def test_tailnet_config_loads_with_token_and_host_header(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(tmp, 'host = "100.70.229.15"\ntailnet_only = true\naccess_token_file = "' + tmp + '/work.token"')
+            cfg = load_config(path)
+        self.assertEqual((cfg.host, cfg.tailnet_only, cfg.access_token), ("100.70.229.15", True, TOKEN))
+        self.assertIn("100.70.229.15:8092", cfg.allowed_hosts)
+
+    def test_lan_and_loopback_only_hosts_are_rejected(self):
+        for host in ("0.0.0.0", "192.168.2.100", "127.0.0.1", "fedora", "::"):
+            with self.subTest(host=host), tempfile.TemporaryDirectory() as tmp:
+                path = self.write(tmp, f'host = "{host}"\ntailnet_only = true\naccess_token_file = "{tmp}/work.token"')
+                with self.assertRaisesRegex(ConfigError, "lan для цієї дошки заборонено"):
+                    load_config(path)
+
+    def test_tailnet_requires_token_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(tmp, 'host = "100.70.229.15"\ntailnet_only = true', token=None)
+            with self.assertRaisesRegex(ConfigError, "потрібен access_token_file"):
+                load_config(path)
+
+    def test_short_or_missing_token_file_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            short = self.write(tmp, f'access_token_file = "{tmp}/work.token"', token="abc")
+            with self.assertRaisesRegex(ConfigError, "щонайменше 20 символів"):
+                load_config(short)
+            missing = Path(tmp) / "config.toml"
+            missing.write_text(f'[board]\naccess_token_file = "{tmp}/none.token"\n', encoding="utf-8")
+            with self.assertRaisesRegex(ConfigError, "не читається"):
+                load_config(missing)
+
+    def test_without_tailnet_lan_host_still_allowed_for_personal_board(self):
+        cfg = load_config(Path("/nonexistent/config.toml"))
+        self.assertFalse(cfg.tailnet_only)
+        self.assertEqual(cfg.access_token, "")
 
 
 if __name__ == "__main__":

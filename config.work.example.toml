@@ -9,6 +9,12 @@ claude_dir = "~/.claude-work"
 db_path = "~/.local/share/agent-board/work.db"
 max_age_days = 14
 summary_enabled = false
+# Доступ лише з ноутбука через Tailscale, без lan: host — tailnet-адреса ноутбука (tailscale ip -4),
+# токен — окремий для цієї дошки (файл поза git, права 600):
+#   python3 -c "import secrets; print(secrets.token_urlsafe(32))" > ~/.config/agent-board/work.token
+# tailnet_only = true
+# host = "100.70.229.15"
+# access_token_file = "~/.config/agent-board/work.token"
 
 [[family]]
 name = "Work"

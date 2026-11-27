@@ -15,7 +15,7 @@ if sys.version_info < (3, 11):
     sys.exit("Потрібен Python 3.11 або новіший (на Mac: brew install python).")
 
 from . import system
-from .config import Config, load_config
+from .config import Config, ConfigError, load_config
 from .jump import clean_env
 from .server import ROOT, pid_file
 
@@ -93,7 +93,8 @@ def open_board(cfg_path: Path, cfg: Config, run=subprocess.run, execvp=os.execvp
     """Linux: вікно Chrome --app (відкрите — лише фокусуємо). Mac: типовий браузер або встановлений із нього застосунок."""
     if code := start(cfg_path, cfg):
         return code
-    url, cls = f"http://{cfg.host}:{cfg.port}/", window_class(cfg)
+    host = "127.0.0.1" if cfg.tailnet_only else cfg.host  # tailnet_only слухає й петлю; вікно на ноутбуці ходить туди
+    url, cls = f"http://{host}:{cfg.port}/", window_class(cfg)
     if mac:
         return run(["open", url]).returncode
     try:
@@ -155,7 +156,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     cfg_path = Path(argv[1] if len(argv) > 1 else "config.toml").expanduser()
     cfg_path = cfg_path if cfg_path.is_absolute() else ROOT / cfg_path
-    return commands[argv[0]](cfg_path, load_config(cfg_path))
+    try:
+        cfg = load_config(cfg_path)
+    except ConfigError as e:
+        print(f"agent-board: {e}", file=sys.stderr)
+        return 1
+    return commands[argv[0]](cfg_path, cfg)
 
 
 if __name__ == "__main__":
