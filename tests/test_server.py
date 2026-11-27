@@ -5,6 +5,7 @@ import threading
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import quote
 
 from agent_board.board import Board
 from agent_board.config import Config
@@ -45,6 +46,18 @@ class ServerTest(unittest.TestCase):
         payload = r.read()
         conn.close()
         return r.status, r.getheader("Content-Type"), payload
+
+    def test_upload_saves_file_and_returns_path(self):
+        octet = {"Content-Type": "application/octet-stream"}
+        status, _, body = self.req("POST", "/api/upload?name=" + quote("../../Скрін 1.PNG"), headers=octet, raw=b"\x89PNG data")
+        self.assertEqual(status, 200, body)
+        path = Path(json.loads(body)["path"])
+        self.assertEqual(path.parent, Path(self.tmp.name) / "uploads" / "b")
+        self.assertTrue(path.name.endswith("-Скрін-1.png"), path.name)
+        self.assertEqual(path.read_bytes(), b"\x89PNG data")
+        self.assertEqual(self.req("POST", "/api/upload?name=x", headers=octet, raw=b"")[0], 413)
+        self.assertEqual(self.req("POST", "/api/upload?name=x", raw=b"x")[0], 403)  # лише octet-stream
+        self.assertEqual(self.req("POST", "/api/upload?name=x", headers={**octet, "Origin": "http://evil"}, raw=b"x")[0], 403)
 
     def test_index_and_board(self):
         status, ctype, _ = self.req("GET", "/")

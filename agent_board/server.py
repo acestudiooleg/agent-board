@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import editor, system, trust
+from . import editor, system, trust, uploads
 from .board import Board
 from .config import Config, load_config
 from .dictation import MAX_PCM, Dictation
@@ -61,6 +61,10 @@ def manifest(cfg: Config) -> dict:
     if ctype:
         out["icons"] = [{"src": "/icon", "type": ctype, "sizes": "any" if ctype.endswith("svg+xml") else "512x512"}]
     return out
+
+
+def upload_dir(cfg: Config) -> Path:
+    return cfg.db_path.parent / "uploads" / cfg.db_path.stem
 
 
 def make_handler(board: Board, cfg: Config, launcher=subprocess.Popen, terminator_config: Path = TERMINATOR_CONFIG,
@@ -175,6 +179,21 @@ def make_handler(board: Board, cfg: Config, launcher=subprocess.Popen, terminato
             lang = (parse_qs(urlsplit(self.path).query).get("lang") or ["auto"])[0]
             self._json(*term.dictate(pcm, lang))
 
+        def _upload(self):
+            """Файл з телефона чи комп'ютера: зберігаємо на сервері, повертаємо шлях для повідомлення Claude."""
+            if not self._guard(post=True, want="application/octet-stream"):
+                return
+            length = self.headers.get("Content-Length") or ""
+            if not length.isdigit() or not 0 < int(length) <= uploads.MAX_UPLOAD:
+                return self._json(413, {"error": f"порожній файл або більший за {uploads.MAX_UPLOAD // 2**20} МБ"})
+            data = self.rfile.read(int(length))
+            name = (parse_qs(urlsplit(self.path).query).get("name") or ["file"])[0]
+            try:
+                path = uploads.save(upload_dir(cfg), name, data)
+            except OSError as exc:
+                return self._json(500, {"error": f"не вдалося зберегти: {exc}"})
+            self._json(200, {"path": str(path)})
+
         def _events(self):
             if not sse_slots.acquire(blocking=False):
                 return self._json(503, {"error": "too many event streams"})
@@ -206,6 +225,8 @@ def make_handler(board: Board, cfg: Config, launcher=subprocess.Popen, terminato
         def do_POST(self):
             if urlsplit(self.path).path == "/api/dictate":
                 return self._dictate()
+            if urlsplit(self.path).path == "/api/upload":
+                return self._upload()
             if not self._guard(post=True):
                 return
             path = urlsplit(self.path).path
@@ -355,7 +376,7 @@ def build(cfg: Config) -> tuple[Board, ThreadingHTTPServer]:
     """Дошка з уже виконаним першим сканом і сервер, який ще не слухає запити."""
     board = Board(cfg, Store(cfg.db_path))
     term = TermService(board, Terminals(f"agent-board-{cfg.port}", cfg.config_dir_env(),
-                                        settings=board_settings(cfg.port, title=cfg.auto_title), max_terminals=cfg.max_terminals,
+                                        settings=board_settings(cfg.port, title=cfg.auto_title, uploads=upload_dir(cfg)), max_terminals=cfg.max_terminals,
                                         env={"AGENT_BOARD_PORT": str(cfg.port)}, path_prefix=str(ROOT)),
                        Dictation(cfg.dictation_model, cfg.dictation_threads, cfg.dictation_languages), close_after=cfg.close_archived_after)
     board.term = term

@@ -48,6 +48,8 @@ class PureTest(unittest.TestCase):
         self.assertEqual(s["permissions"]["allow"], ["Bash(agent-board task:*)"])
         self.assertIn("UserPromptSubmit", s["hooks"])
         self.assertNotIn("hooks", json.loads(board_settings(8091, title=False)))
+        s = json.loads(board_settings(8091, uploads=Path("/srv/up")))
+        self.assertEqual(s["permissions"]["allow"], ["Bash(agent-board task:*)", "Read(//srv/up/**)"])
 
     def test_clean_text_drops_escape(self):
         self.assertEqual(clean_text("а\x1b[201~\r\nб\x03\t\x9bв"), "а[201~\nб\tв")

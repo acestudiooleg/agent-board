@@ -211,6 +211,7 @@ window.Term = (() => {
     }
     if (t === "send") return sendText();
     if (t === "mic") return mic();
+    if (t === "file") return $("term-file").click();
     if (t === "full") { document.body.classList.toggle("term-full"); return; }
   }
   document.addEventListener("click", e => { const b = e.target.closest("[data-t]"); if (b) click(b.dataset.t); });
@@ -233,6 +234,26 @@ window.Term = (() => {
   $("term-text").addEventListener("input", grow);
   $("term-text").addEventListener("keydown", e => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendText(); }
+  });
+
+  // ---------- файли ----------
+  // Файл лягає на сервер (у теку дошки), а в поле — його шлях: Claude прочитає його сам.
+  $("term-file").addEventListener("change", async e => {
+    const files = [...e.target.files], id = card?.id, b = $("term-file-btn");
+    e.target.value = "";
+    if (!files.length || !id) return;
+    b.disabled = true; b.textContent = "⏳";
+    try {
+      for (const f of files) {
+        let d;
+        try {
+          const res = await fetch("/api/upload?name=" + encodeURIComponent(f.name || "photo.jpg"), {method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: f});
+          d = await res.json();
+        } catch (err) { d = {error: "дошка не відповідає"}; }
+        if (d.error || !d.path) { toast("📎 " + (f.name || "файл") + ": " + (d.error || "не вдалося")); continue; }
+        insert(id, d.path);
+      }
+    } finally { b.disabled = false; b.textContent = "📎"; }
   });
 
   // ---------- диктування ----------

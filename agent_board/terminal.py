@@ -37,9 +37,13 @@ KEEP_ERROR = ('; rc=$?; case $rc in 0|129|130|143) ;; *) '
               'printf "\\n[Claude завершився з кодом %s — Enter закриє термінал]\\n" "$rc"; read -r _;; esac')
 
 
-def board_settings(port: int, title: bool = True) -> str:
-    """Налаштування лише для сесій дошки (--settings): дозвіл на `agent-board task` і (за бажанням) хук назви розмови."""
-    out = {"permissions": {"allow": ["Bash(agent-board task:*)"]}}
+def board_settings(port: int, title: bool = True, uploads: Path | None = None) -> str:
+    """Налаштування лише для сесій дошки (--settings): дозвіл на `agent-board task`, читання прикладених файлів
+    і (за бажанням) хук назви розмови."""
+    allow = ["Bash(agent-board task:*)"]
+    if uploads is not None:
+        allow.append(f"Read(/{Path(uploads).resolve()}/**)")  # «//» на початку — абсолютний шлях
+    out = {"permissions": {"allow": allow}}
     if title:
         hook = shlex.join([sys.executable, "-I", str(Path(__file__).with_name("title_hook.py")), str(port)])
         out["hooks"] = {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": hook, "timeout": 3}]}]}
