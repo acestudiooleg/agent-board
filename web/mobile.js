@@ -16,6 +16,11 @@ window.Mobile = (() => {
   grip.setAttribute("aria-controls", "term-bar");
   grip.innerHTML = `<i></i>`;
   $("term-bar").before(grip);
+  // Фільтр проєктів: на телефоні замість стрічки чипів — кнопка з вибраним проєктом і випадний список.
+  const proj = document.createElement("div");
+  proj.id = "m-proj";
+  proj.innerHTML = `<button type="button" id="m-proj-btn" aria-haspopup="listbox" aria-expanded="false"></button><div id="m-proj-list" role="listbox" aria-label="Проєкт"></div>`;
+  $("chips").after(proj);
 
   // ---------- ряд клавіш, яких бракує клавіатурі телефона ----------
   // Зліва направо — за тим, як часто їх тиснуть: Enter і Esc найчастіше, далі вибір у меню Claude.
@@ -51,6 +56,42 @@ window.Mobile = (() => {
   grip.addEventListener("touchcancel", () => { gy = null; }, {passive: true});
   grip.addEventListener("click", () => setBar(!body.classList.contains("m-bar-open")));  // миша, стилус, клавіатура
 
+  // ---------- випадний список проєктів ----------
+  // Пункти мають клас .chip і data-p, як чипи: вибір іде тим самим обробником у index.html і фільтрує так само.
+  let listPushed = false, listPopping = false;
+  function projList() {
+    const chips = [...document.querySelectorAll("#chips .chip")];
+    const parse = b => { const m = b.textContent.match(/^(.*?)\s(\d+)$/); return m ? [m[1], m[2]] : [b.textContent, ""]; };
+    const on = chips.find(b => b.classList.contains("on")) || chips[0];
+    const [label, count] = on ? parse(on) : ["Усі", ""];
+    setHtml("m-proj-btn", `<span class="m-pl">${esc(label)}</span>${count ? `<span class="m-pc">${count}</span>` : ""}<span class="m-pv">▾</span>`);
+    setHtml("m-proj-list", chips.map(b => {
+      const [l, n] = parse(b), sel = b.classList.contains("on");
+      return `<button type="button" role="option" aria-selected="${sel}" class="chip m-opt${sel ? " on" : ""}" data-p="${esc(b.dataset.p)}">`
+        + `<span class="m-pl">${esc(l)}</span>${n ? `<span class="m-pc">${n}</span>` : ""}<span class="m-ck">${sel ? "✓" : ""}</span></button>`;
+    }).join(""));
+  }
+  function setProj(open) {
+    if (open === body.classList.contains("m-proj-open")) return;
+    body.classList.toggle("m-proj-open", open);
+    $("m-proj-btn").setAttribute("aria-expanded", String(open));
+    if (open) {
+      projList();
+      $("m-proj-list").querySelector(".on")?.scrollIntoView({block: "nearest"});
+      if (!listPushed) { history.pushState({mobileList: 1}, "", location.href); listPushed = true; }  // «назад» телефона закриває список
+    } else if (listPushed) { listPushed = false; listPopping = true; history.back(); }
+  }
+  addEventListener("popstate", () => {
+    if (listPopping) { listPopping = false; return; }
+    if (listPushed) { listPushed = false; body.classList.remove("m-proj-open"); $("m-proj-btn").setAttribute("aria-expanded", "false"); }
+  });
+  document.addEventListener("click", e => {
+    if (e.target.closest("#m-proj-btn")) { setProj(!body.classList.contains("m-proj-open")); return; }
+    if (!body.classList.contains("m-proj-open")) return;
+    if (e.target.closest("#m-proj-list .m-opt")) { setProj(false); return; }  // далі вибір обробить index.html
+    if (!e.target.closest("#m-proj-list")) { setProj(false); e.preventDefault(); e.stopImmediatePropagation(); }  // дотик поза списком лише закриває
+  }, true);
+
   // ---------- меню ☰ і «⋯» ----------
   const setMenu = on => body.classList.toggle("m-menu-open", on);
   const setMore = on => body.classList.toggle("m-more-open", on);
@@ -69,13 +110,15 @@ window.Mobile = (() => {
     }
     if (t.closest("#m-bar .m-dots")) setMore(!body.classList.contains("m-more-open"));
   }, true);
-  document.addEventListener("keydown", e => { if (e.key === "Escape") { setMenu(false); setMore(false); } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { setMenu(false); setMore(false); setProj(false); } });
 
   // ---------- панель ----------
   let shown = null, pushed = false, popping = false;
   const current = S => S.cards.find(x => x.id === S.sel) || (S.fresh?.id === S.sel ? S.fresh : null);
   function render(S) {
     const phone = PHONE.matches, c = current(S), open = !!c || S.view === "projects" || S.view === "new";
+    if (phone) projList();
+    if (!phone || open) setProj(false);
     body.classList.toggle("m-card", !!c);
     if (!c) setMore(false);
     // Дії картки живуть у меню «⋯» на телефоні й над вкладками на комп'ютері.
