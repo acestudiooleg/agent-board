@@ -1,5 +1,5 @@
 // Телефон: меню ☰ у заголовку, панель картки на весь екран зі смугою «← назва Звіт|Термінал ⋯»,
-// жести (свайп від лівого краю — назад, свайп по смузі чи звіту — інша вкладка), ряд клавіш над полем термінала.
+// жести (свайп убік по картці — інша вкладка, на «Звіті» вправо — назад), ряд клавіш над полем термінала.
 // На комп'ютері (PHONE не збігається) нічого з цього не видно: стилі — лише в mobile.css під тими самими умовами.
 window.Mobile = (() => {
   const $ = id => document.getElementById(id);
@@ -76,14 +76,15 @@ window.Mobile = (() => {
   // ---------- жести ----------
   const EDGE = 24, MIN = 60;
   let g = null;
+  // Картка: свайп убік будь-де в панелі (і в терміналі) — інша вкладка; на «Звіті» свайп вправо — закрити.
+  // Блоки, що самі гортаються вбік (код, таблиці, поля), лишаються своїм пальцям; від краю екрана — завжди жест.
   document.addEventListener("touchstart", e => {
     g = null;
     if (e.touches.length !== 1 || !PHONE.matches) return;
     const t = e.touches[0], el = e.target;
-    const zone = el.closest?.("#m-bar") ? "bar" : el.closest?.("#panel-body") && body.classList.contains("m-card") ? "report" : null;
-    // Поля, таблиці й код гортаються вбік самі — там лише свайп від краю.
-    const own = el.closest?.("pre, table, input, textarea, select, #m-keys, #m-more, #hdr-tools");
-    g = {x: t.clientX, y: t.clientY, edge: t.clientX <= EDGE, zone: own ? null : zone};
+    const wide = el.closest?.("pre, table, .tbl, code");
+    const own = el.closest?.("input, textarea, select, #m-keys, #m-more, #hdr-tools") || (wide && wide.scrollWidth > wide.clientWidth + 1);
+    g = {x: t.clientX, y: t.clientY, edge: t.clientX <= EDGE, own: !!own, inPanel: !!el.closest?.("#panel")};
   }, {passive: true});
   document.addEventListener("touchend", e => {
     const s = g; g = null;
@@ -91,11 +92,11 @@ window.Mobile = (() => {
     const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
     if (Math.abs(dx) < MIN || Math.abs(dx) <= 2 * Math.abs(dy)) return;
     if (body.classList.contains("m-menu-open") || body.classList.contains("m-more-open")) return;
-    const open = panel.classList.contains("open");
-    if (s.edge && dx > 0 && open) return back();
-    const term = body.classList.contains("tab-term");
-    if (s.zone === "bar") return dx < 0 ? tab("term") : term ? tab("report") : back();
-    if (s.zone === "report" && dx < 0) return tab("term");
+    if (!panel.classList.contains("open") || (s.own && !s.edge)) return;
+    if (!body.classList.contains("m-card")) return s.edge && dx > 0 ? back() : undefined;  // «Проєкти», «Новий чат»
+    if (!s.inPanel && !s.edge) return;
+    if (body.classList.contains("tab-term")) return dx > 0 ? tab("report") : undefined;
+    return dx > 0 ? back() : tab("term");
   }, {passive: true});
   document.addEventListener("touchcancel", () => { g = null; }, {passive: true});
   const click = sel => { const b = document.querySelector(sel); if (b && !b.disabled) b.click(); return !!b; };
