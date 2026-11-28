@@ -83,6 +83,13 @@ class ServerTest(unittest.TestCase):
         self.assertLess(html.index('href="/themes.css"'), html.index('href="/mobile.css"'))
         self.assertLess(html.index('src="/terminal.js"'), html.index('src="/mobile.js"'))
 
+    def test_import_from_hub_is_served_and_linked(self):
+        status, ctype, body = self.req("GET", "/import.js")
+        self.assertEqual((status, ctype.split(";")[0]), (200, "text/javascript"))
+        self.assertIn(b"import", body)
+        html = self.req("GET", "/")[2].decode()
+        self.assertLess(html.index('src="/tasks.js"'), html.index('src="/import.js"'))
+
     def test_mark_and_validation(self):
         self.assertEqual(self.req("POST", "/api/mark", {"id": "aaa", "kind": "done"})[0], 200)
         self.assertEqual(self.board.card("aaa")["state"], "done")
