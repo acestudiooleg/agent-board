@@ -95,3 +95,11 @@ class CatsTest(unittest.TestCase):
         self.assertNotIn('class="acc', r[0])
         self.assertIn("❗", r[1])
         self.assertIn("💛", r[2])
+
+    def test_names_unique_within_strip(self):
+        r = self.run_js("""
+          const cards = Array.from({length: 30}, (_, i) => ({id: "s" + i, state: "working", last_activity: 990 - i}));
+          const a = C.orderCats(cards, 1000).shown.map(x => x.name);
+          const b = C.orderCats(cards, 1000).shown.map(x => x.name);
+          return [a.length, new Set(a).size, a.join() === b.join(), a[0] === C.catLook("s0").name || a.includes(C.catLook("s0").name)];""")
+        self.assertEqual(r, [30, 30, True, True])

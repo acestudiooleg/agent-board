@@ -1,13 +1,13 @@
 /* «Вольєр» котів над картками. Розміри телефона — тим самим медіазапитом, що PHONE у index.html. */
 #cats{display:flex;gap:4px;align-items:flex-end;overflow-x:auto;overflow-y:hidden;padding:8px 14px 2px;scrollbar-width:thin}
 #cats:empty,body.no-cats #cats{display:none}
-.cat{flex:none;position:relative;width:74px;padding:14px 2px 4px;border:0;border-radius:12px;background:none;color:inherit;font:inherit;text-align:center;cursor:pointer}
-.cat:hover,.cat:focus-visible{background:rgba(255,255,255,.07);outline:none}
+#cats .cat{flex:none;position:relative;width:74px;padding:14px 2px 4px;border:0;border-radius:12px;background:none;box-shadow:none;backdrop-filter:none;color:inherit;font:inherit;text-align:center;cursor:pointer}
+#cats .cat:hover,#cats .cat:focus-visible{background:rgba(255,255,255,.07);box-shadow:none;outline:none}
 .cat svg{display:block;width:56px;height:56px;margin:0 auto;overflow:visible}
 .cat .cn{display:block;font-size:10px;opacity:.6;line-height:1.2}
 .cat .ct{display:block;font-size:11px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cat .fx{position:absolute;left:50%;top:0;font-size:13px;pointer-events:none;animation:cat-fx 1.6s ease-out infinite}
-.cat.m-alert{background:rgba(255,160,60,.13);box-shadow:inset 0 0 0 1px rgba(255,170,70,.65)}
+#cats .cat.m-alert,#cats .cat.m-alert:hover{background:rgba(255,160,60,.13);box-shadow:inset 0 0 0 1px rgba(255,170,70,.65)}
 .cat-basket{flex:none;align-self:center;padding:0 10px;font-size:12px;opacity:.6;white-space:nowrap}
 
 .cat .pose{transform-box:view-box;transform-origin:50% 100%}
@@ -34,7 +34,7 @@
 
 @media (max-width:700px), (pointer:coarse) and (max-height:500px) and (orientation:landscape){
   #cats{padding:4px 8px 0;gap:2px}
-  .cat{width:54px;padding-top:10px}
+  #cats .cat{width:54px;padding-top:10px}
   .cat svg{width:36px;height:36px}
   .cat .cn{display:none}
   .cat .ct{font-size:10px}

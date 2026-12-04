@@ -53,6 +53,14 @@ window.Cats = (() => {
     const all = cards.map(card => ({card, mood: catMood(card, now)}));
     const shown = all.filter(x => x.mood !== "hidden")
       .sort((a, b) => RANK[a.mood] - RANK[b.mood] || (b.card.last_activity || 0) - (a.card.last_activity || 0));
+    // Двоє котів з одним ім'ям у смузі плутають: повтор отримує інше ім'я з того ж списку.
+    // Розподіляємо в порядку id, а не смуги, щоб імена не мінялися, коли коти переставляються.
+    const used = new Set();
+    [...shown].sort((a, b) => (a.card.id < b.card.id ? -1 : 1)).forEach(x => {
+      let name = catLook(x.card.id).name;
+      for (let k = 1; used.has(name) && k <= NAMES.length * 2; k++) name = pick(NAMES, x.card.id, "name" + k);
+      used.add(name); x.name = name;
+    });
     return {shown, sleeping: all.length - shown.length};
   }
 
@@ -131,8 +139,8 @@ window.Cats = (() => {
     const want = new Set(shown.map(x => x.card.id));
     have.forEach((n, id) => { if (!want.has(id)) n.remove(); });
     let prev = null;
-    for (const {card, mood} of shown) {
-      const look = catLook(card.id), label = short(card.title || card.name || card.project, 22);
+    for (const {card, mood, name} of shown) {
+      const look = {...catLook(card.id), name}, label = short(card.title || card.name || card.project, 22);
       const tip = `${look.name} · ${describe ? describe(card) : card.title || ""}`;
       const key = [mood, label, tip].join("\n");
       let node = have.get(card.id);
