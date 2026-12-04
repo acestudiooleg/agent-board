@@ -71,3 +71,27 @@ class CatsTest(unittest.TestCase):
         ]
         r = self.run_js(f"const o = C.orderCats({json.dumps(cards)}, 1000); return [o.shown.map(x => x.card.id + ':' + x.mood), o.sleeping];")
         self.assertEqual(r, [["ask:alert", "work-new:typing", "work-old:typing", "nap:doze"], 2])
+
+    def test_every_look_and_mood_draws(self):
+        bad = self.run_js("""
+          const out = [];
+          for (const coat of Object.keys(C.COATS)) for (const pattern of ["none", "stripes", "spots", "socks"])
+            for (const accessory of ["none", "scarf", "glasses", "headphones", "bow", "hat"])
+              for (const mood of ["alert", "typing", "party", "watch", "yarn", "groom", "doze"]) {
+                const h = C.catHtml({coat, pattern, accessory, name: "Мурчик"}, mood, "назва");
+                if (!h.includes("<svg") || /undefined|NaN/.test(h)) out.push([coat, pattern, accessory, mood]);
+              }
+          return out;""")
+        self.assertEqual(bad, [])
+
+    def test_html_escapes_labels(self):
+        h = self.run_js('return C.catHtml({coat: "рудий", pattern: "none", accessory: "none", name: "Мурчик"}, "watch", "<b>&");')
+        self.assertIn("&lt;b&gt;&amp;", h)
+        self.assertNotIn("<b>", h)
+
+    def test_doze_has_no_accessory_and_mood_marks(self):
+        r = self.run_js("""const L = {coat: "сірий", pattern: "none", accessory: "hat", name: "Тінь"};
+          return ["doze", "alert", "party"].map(m => C.catHtml(L, m, "x"));""")
+        self.assertNotIn('class="acc', r[0])
+        self.assertIn("❗", r[1])
+        self.assertIn("💛", r[2])
