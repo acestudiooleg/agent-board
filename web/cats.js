@@ -34,5 +34,27 @@ window.Cats = (() => {
     };
   }
 
-  return {catLook, NAMES, COATS};
+  const PARTY_S = 180, DOZE_S = 300;  // скільки святкує після ходу; скільки засинає, перш ніж зникнути
+  const RANK = {alert: 1, typing: 2, party: 3, watch: 3, yarn: 4, groom: 5, doze: 6};
+  const ASLEEP = ["done", "sleeping", "snoozed"];
+
+  function catMood(c, now) {
+    const age = now - (c.last_activity || 0);
+    if (c.live_status === "waiting") return "alert";        // питання чи дозвіл — найтерміновіше
+    if (c.state === "working") return "typing";
+    if (c.state === "waiting") return age < PARTY_S ? "party" : "watch";
+    if (c.state === "waiting_bg") return "yarn";
+    if (c.state === "idle_live") return "groom";
+    if (ASLEEP.includes(c.state) && age < DOZE_S) return "doze";
+    return "hidden";
+  }
+
+  function orderCats(cards, now) {
+    const all = cards.map(card => ({card, mood: catMood(card, now)}));
+    const shown = all.filter(x => x.mood !== "hidden")
+      .sort((a, b) => RANK[a.mood] - RANK[b.mood] || (b.card.last_activity || 0) - (a.card.last_activity || 0));
+    return {shown, sleeping: all.length - shown.length};
+  }
+
+  return {catLook, catMood, orderCats, NAMES, COATS};
 })();
