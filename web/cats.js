@@ -94,10 +94,10 @@ window.Cats = (() => {
   // Що кіт робить у кожному настрої, поверх сидячої пози.
   const PROPS = {
     typing: k => `<rect x="12" y="49" width="32" height="6" rx="2" fill="#9aa4c8"/><path d="M15 51.5 h26" stroke="#5d6884" stroke-dasharray="2 1.5"/>
-      <ellipse class="tap" cx="22" cy="49" rx="3.5" ry="2.5" fill="${k.fur}"/><ellipse class="tap tap2" cx="34" cy="49" rx="3.5" ry="2.5" fill="${k.fur}"/>`,
-    alert: k => `<ellipse class="pawup" cx="45" cy="34" rx="3.5" ry="7" fill="${k.fur}"/>`,
+      <ellipse class="tap" cx="22" cy="49" rx="3.5" ry="2.5" fill="${k.fur}" stroke="${k.dark}" stroke-width=".8"/><ellipse class="tap tap2" cx="34" cy="49" rx="3.5" ry="2.5" fill="${k.fur}" stroke="${k.dark}" stroke-width=".8"/>`,
+    alert: k => `<ellipse class="pawup" cx="45" cy="34" rx="3.5" ry="7" fill="${k.fur}" stroke="${k.dark}" stroke-width=".8"/>`,
     yarn: () => `<g class="spin"><circle cx="48" cy="49" r="5" fill="#ff6fa8"/><path d="M44 47 q4 3 8 0 M45 51 q3 -4 6 -1" stroke="#c43f7a" fill="none"/></g>`,
-    groom: k => `<ellipse class="lick" cx="31" cy="31" rx="3.5" ry="4.5" fill="${k.fur}"/>`,
+    groom: k => `<ellipse class="lick" cx="31" cy="31" rx="3.5" ry="4.5" fill="${k.fur}" stroke="${k.dark}" stroke-width=".8"/>`,
   };
   const EYES = {alert: "big", typing: "open", party: "happy", watch: "blink", yarn: "open", groom: "closed"};
 
