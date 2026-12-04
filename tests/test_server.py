@@ -90,6 +90,17 @@ class ServerTest(unittest.TestCase):
         html = self.req("GET", "/")[2].decode()
         self.assertLess(html.index('src="/tasks.js"'), html.index('src="/import.js"'))
 
+    def test_cats_are_served_and_linked(self):
+        status, ctype, body = self.req("GET", "/cats.js")
+        self.assertEqual((status, ctype.split(";")[0]), (200, "text/javascript"))
+        self.assertIn(b"window.Cats", body)
+        status, ctype, body = self.req("GET", "/cats.css")
+        self.assertEqual((status, ctype.split(";")[0]), (200, "text/css"))
+        html = self.req("GET", "/")[2].decode()
+        self.assertIn('id="cats"', html)
+        self.assertIn('href="/cats.css"', html)
+        self.assertLess(html.index('src="/cats.js"'), html.index('src="/mobile.js"'))
+
     def test_mark_and_validation(self):
         self.assertEqual(self.req("POST", "/api/mark", {"id": "aaa", "kind": "done"})[0], 200)
         self.assertEqual(self.board.card("aaa")["state"], "done")
