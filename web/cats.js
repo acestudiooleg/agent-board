@@ -121,5 +121,39 @@ window.Cats = (() => {
     return `${fx}${catSvg(look, mood)}<span class="cn">${esc(look.name)}</span><span class="ct">${esc(label)}</span>`;
   }
 
-  return {catLook, catMood, orderCats, catHtml, NAMES, COATS};
+  const short = (s, n) => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+
+  // Оновлює смугу за ключем id: кота без змін не чіпаємо, інакше CSS-анімація почнеться спочатку.
+  // describe(card) — текст підказки (назва, проєкт, що робить).
+  function render(el, cards, now, describe) {
+    const {shown, sleeping} = orderCats(cards, now);
+    const have = new Map([...el.querySelectorAll(".cat")].map(n => [n.dataset.cat, n]));
+    const want = new Set(shown.map(x => x.card.id));
+    have.forEach((n, id) => { if (!want.has(id)) n.remove(); });
+    let prev = null;
+    for (const {card, mood} of shown) {
+      const look = catLook(card.id), label = short(card.title || card.name || card.project, 22);
+      const tip = `${look.name} · ${describe ? describe(card) : card.title || ""}`;
+      const key = [mood, label, tip].join("\n");
+      let node = have.get(card.id);
+      if (!node) { node = document.createElement("button"); node.type = "button"; node.dataset.cat = card.id; }
+      if (node.dataset.key !== key) {
+        node.dataset.key = key; node.dataset.mood = mood;
+        node.className = "cat m-" + mood; node.title = tip; node.setAttribute("aria-label", tip);
+        node.innerHTML = catHtml(look, mood, label);
+      }
+      const at = prev ? prev.nextSibling : el.firstChild;
+      if (at !== node) el.insertBefore(node, at);
+      prev = node;
+    }
+    let basket = el.querySelector(".cat-basket");
+    if (sleeping) {
+      if (!basket) { basket = document.createElement("span"); basket.className = "cat-basket"; }
+      basket.textContent = `😴 ×${sleeping}`;
+      basket.title = `Сплять: ${sleeping} — закриті й відкладені розмови`;
+      if (el.lastChild !== basket) el.appendChild(basket);
+    } else if (basket) basket.remove();
+  }
+
+  return {catLook, catMood, orderCats, catHtml, render, NAMES, COATS};
 })();
